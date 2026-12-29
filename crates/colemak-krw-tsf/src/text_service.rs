@@ -1,0 +1,297 @@
+use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+
+use colemak_krw_core::{EngineConfig, InputEngine, Modifiers, Profile};
+use windows::Win32::Foundation::{FALSE, LPARAM, TRUE, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
+    VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
+use windows::Win32::UI::TextServices::{
+    ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfEditSession,
+    ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfTextInputProcessor_Impl,
+    ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl, ITfThreadMgr, TF_ES_READWRITE,
+    TF_ES_SYNC,
+};
+use windows_core::{BOOL, GUID, IUnknownImpl, Interface, Ref, Result, implement};
+
+use crate::edit_session::CommitAndComposeEditSession;
+use crate::{dec_object_count, inc_object_count};
+
+#[derive(Default)]
+pub struct CompositionSlot(pub Option<ITfComposition>);
+
+struct ServiceState {
+    thread_mgr: Option<ITfThreadMgr>,
+    client_id: u32,
+    engine: InputEngine,
+}
+
+impl Default for ServiceState {
+    fn default() -> Self {
+        Self {
+            thread_mgr: None,
+            client_id: 0,
+            engine: InputEngine::new(EngineConfig {
+                profile: Profile::Colemakp,
+                capslock_as_backspace: true,
+            }),
+        }
+    }
+}
+
+#[implement(ITfTextInputProcessorEx, ITfKeyEventSink, ITfCompositionSink)]
+pub struct ColemakKrwTextService {
+    state: RefCell<ServiceState>,
+    composition: Rc<RefCell<CompositionSlot>>,
+}
+
+impl Default for ColemakKrwTextService {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ColemakKrwTextService {
+    pub fn new() -> Self {
+        inc_object_count();
+        Self {
+            state: RefCell::new(ServiceState::default()),
+            composition: Rc::new(RefCell::new(CompositionSlot::default())),
+        }
+    }
+}
+
+impl Drop for ColemakKrwTextService {
+    fn drop(&mut self) {
+        dec_object_count();
+    }
+}
+
+fn extract_scancode(lparam: LPARAM) -> u16 {
+    let raw = ((lparam.0 >> 16) & 0xff) as u16;
+    let extended = ((lparam.0 >> 24) & 1) != 0;
+    if extended { 0xe000 | raw } else { raw }
+}
+
+fn read_modifiers() -> Modifiers {
+    unsafe {
+        let down = |vk: u16| (GetKeyState(i32::from(vk)) as u16 & 0x8000) != 0;
+        let toggled = |vk: u16| (GetKeyState(i32::from(vk)) as u16 & 0x0001) != 0;
+        Modifiers {
+            shift: down(VK_SHIFT.0),
+            ctrl: down(VK_CONTROL.0),
+            alt: down(VK_MENU.0),
+            win: down(VK_LWIN.0) || down(VK_RWIN.0),
+            caps_lock: toggled(VK_CAPITAL.0),
+        }
+    }
+}
+
+fn send_backspace() {
+    let inputs = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_BACK,
+                    wScan: 0x0e,
+                    dwFlags: Default::default(),
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_BACK,
+                    wScan: 0x0e,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+    ];
+    unsafe {
+        let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+impl ColemakKrwTextService_Impl {
+    fn activate_inner(&self, ptim: Ref<'_, ITfThreadMgr>, tid: u32) -> Result<()> {
+        let mgr = ptim.ok()?.clone();
+        let keystroke_mgr: ITfKeystrokeMgr = mgr.cast()?;
+        let sink: ITfKeyEventSink = self.to_interface();
+        unsafe { keystroke_mgr.AdviseKeyEventSink(tid, &sink, true)? };
+
+        let mut st = self.state.borrow_mut();
+        st.thread_mgr = Some(mgr);
+        st.client_id = tid;
+        st.engine.reset();
+        Ok(())
+    }
+
+    fn request_edit_session(
+        &self,
+        context: &ITfContext,
+        committed: String,
+        composing: Option<char>,
+    ) -> Result<()> {
+        let client_id = self.state.borrow().client_id;
+        let sink: ITfCompositionSink = self.to_interface();
+        let session: ITfEditSession = CommitAndComposeEditSession::new(
+            context.clone(),
+            sink,
+            Rc::clone(&self.composition),
+            committed,
+            composing,
+        )
+        .into();
+        unsafe {
+            let _ = context.RequestEditSession(client_id, &session, TF_ES_SYNC | TF_ES_READWRITE)?;
+        }
+        Ok(())
+    }
+}
+
+impl ITfTextInputProcessor_Impl for ColemakKrwTextService_Impl {
+    fn Activate(&self, ptim: Ref<'_, ITfThreadMgr>, tid: u32) -> Result<()> {
+        self.activate_inner(ptim, tid)
+    }
+
+    fn Deactivate(&self) -> Result<()> {
+        let (mgr_opt, tid) = {
+            let mut st = self.state.borrow_mut();
+            st.engine.reset();
+            let mgr = st.thread_mgr.take();
+            let id = st.client_id;
+            st.client_id = 0;
+            (mgr, id)
+        };
+        self.composition.borrow_mut().0 = None;
+        if let Some(mgr) = mgr_opt {
+            if let Ok(keystroke_mgr) = mgr.cast::<ITfKeystrokeMgr>() {
+                unsafe {
+                    let _ = keystroke_mgr.UnadviseKeyEventSink(tid);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ITfTextInputProcessorEx_Impl for ColemakKrwTextService_Impl {
+    fn ActivateEx(&self, ptim: Ref<'_, ITfThreadMgr>, tid: u32, _dwflags: u32) -> Result<()> {
+        self.activate_inner(ptim, tid)
+    }
+}
+
+impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
+    fn OnSetFocus(&self, fforeground: BOOL) -> Result<()> {
+        if !fforeground.as_bool() {
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                self.state.borrow_mut().engine.reset();
+                self.composition.borrow_mut().0 = None;
+            }));
+        }
+        Ok(())
+    }
+
+    fn OnTestKeyDown(
+        &self,
+        _pic: Ref<'_, ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        let eaten = catch_unwind(AssertUnwindSafe(|| {
+            let sc = extract_scancode(lparam);
+            let vk = wparam.0 as u16;
+            let mods = read_modifiers();
+            self.state.borrow().engine.will_handle_key_down(sc, vk, mods)
+        }))
+        .unwrap_or(false);
+        Ok(if eaten { TRUE } else { FALSE })
+    }
+
+    fn OnKeyDown(
+        &self,
+        pic: Ref<'_, ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        let eaten = catch_unwind(AssertUnwindSafe(|| {
+            let sc = extract_scancode(lparam);
+            let vk = wparam.0 as u16;
+            let mods = read_modifiers();
+            let action = self.state.borrow_mut().engine.on_key_down(sc, vk, mods);
+            let has_active_comp = self.composition.borrow().0.is_some();
+
+            if (!action.committed.is_empty() || action.composing.is_some() || has_active_comp)
+                && (action.consumed || !action.committed.is_empty())
+            {
+                if let Ok(ctx) = pic.ok() {
+                    let _ = self.request_edit_session(ctx, action.committed, action.composing);
+                }
+            }
+            if action.pass_backspace {
+                send_backspace();
+            }
+            action.consumed
+        }))
+        .unwrap_or(false);
+        Ok(if eaten { TRUE } else { FALSE })
+    }
+
+    fn OnTestKeyUp(
+        &self,
+        _pic: Ref<'_, ITfContext>,
+        _wparam: WPARAM,
+        _lparam: LPARAM,
+    ) -> Result<BOOL> {
+        Ok(FALSE)
+    }
+
+    fn OnKeyUp(
+        &self,
+        pic: Ref<'_, ITfContext>,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Result<BOOL> {
+        let eaten = catch_unwind(AssertUnwindSafe(|| {
+            let sc = extract_scancode(lparam);
+            let vk = wparam.0 as u16;
+            let action = self.state.borrow_mut().engine.on_key_up(sc, vk);
+            let has_active_comp = self.composition.borrow().0.is_some();
+            if action.consumed && (!action.committed.is_empty() || has_active_comp) {
+                if let Ok(ctx) = pic.ok() {
+                    let _ = self.request_edit_session(ctx, action.committed, action.composing);
+                }
+            }
+            action.consumed
+        }))
+        .unwrap_or(false);
+        Ok(if eaten { TRUE } else { FALSE })
+    }
+
+    fn OnPreservedKey(&self, _pic: Ref<'_, ITfContext>, _rguid: *const GUID) -> Result<BOOL> {
+        Ok(FALSE)
+    }
+}
+
+impl ITfCompositionSink_Impl for ColemakKrwTextService_Impl {
+    fn OnCompositionTerminated(
+        &self,
+        _ecwrite: u32,
+        _pcomposition: Ref<'_, ITfComposition>,
+    ) -> Result<()> {
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            self.composition.borrow_mut().0 = None;
+            self.state.borrow_mut().engine.reset();
+        }));
+        Ok(())
+    }
+}

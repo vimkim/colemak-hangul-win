@@ -1,0 +1,7 @@
+[package]
+name = "colemak-krw-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+colemak-krw-core = { path = "../colemak-krw-core" }

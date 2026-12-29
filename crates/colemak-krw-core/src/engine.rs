@@ -1,0 +1,388 @@
+use crate::hangul::{HangulComposer, qwerty_char_to_jamo};
+use crate::keymap::{self, Profile};
+
+pub const VK_HANGUL: u16 = 0x15;
+pub const VK_RMENU: u16 = 0xA5;
+pub const SC_BACKSPACE: u16 = 0x0e;
+pub const SC_CAPSLOCK: u16 = 0x3a;
+pub const SC_RALT: u16 = 0xe038;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputMode {
+    English,
+    Hangul,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub win: bool,
+    pub caps_lock: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EngineConfig {
+    pub profile: Profile,
+    pub capslock_as_backspace: bool,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            profile: Profile::Colemakp,
+            capslock_as_backspace: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyAction {
+    pub committed: String,
+    pub composing: Option<char>,
+    pub consumed: bool,
+    pub pass_backspace: bool,
+}
+
+impl KeyAction {
+    fn pass() -> Self {
+        Self {
+            committed: String::new(),
+            composing: None,
+            consumed: false,
+            pass_backspace: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct InputEngine {
+    config: EngineConfig,
+    mode: InputMode,
+    hangul: HangulComposer,
+    ralt_down: bool,
+    ralt_chord_used: bool,
+}
+
+impl InputEngine {
+    pub fn new(config: EngineConfig) -> Self {
+        Self {
+            config,
+            mode: InputMode::English,
+            hangul: HangulComposer::new(),
+            ralt_down: false,
+            ralt_chord_used: false,
+        }
+    }
+
+    pub fn config(&self) -> EngineConfig {
+        self.config
+    }
+
+    pub fn mode(&self) -> InputMode {
+        self.mode
+    }
+
+    pub fn set_mode(&mut self, mode: InputMode) -> Option<char> {
+        let flushed = self.hangul.flush();
+        self.mode = mode;
+        flushed
+    }
+
+    pub fn set_profile(&mut self, profile: Profile) -> Option<char> {
+        let flushed = self.hangul.flush();
+        self.config.profile = profile;
+        flushed
+    }
+
+    pub fn toggle_mode(&mut self) -> Option<char> {
+        let next = match self.mode {
+            InputMode::English => InputMode::Hangul,
+            InputMode::Hangul => InputMode::English,
+        };
+        self.set_mode(next)
+    }
+
+    pub fn composing(&self) -> Option<char> {
+        self.hangul.composing()
+    }
+
+    pub fn flush(&mut self) -> Option<char> {
+        self.hangul.flush()
+    }
+
+    pub fn reset(&mut self) {
+        self.hangul.reset();
+        self.ralt_down = false;
+        self.ralt_chord_used = false;
+    }
+
+    fn is_right_alt(scancode: u16, vk: u16) -> bool {
+        scancode == SC_RALT || vk == VK_RMENU
+    }
+
+    /// Read-only predicate for TSF `OnTestKeyDown` so state is never mutated twice.
+    pub fn will_handle_key_down(&self, scancode: u16, vk: u16, mods: Modifiers) -> bool {
+        if vk == VK_HANGUL {
+            return true;
+        }
+        if Self::is_right_alt(scancode, vk) {
+            return false;
+        }
+        if mods.ctrl || mods.alt || mods.win {
+            return false;
+        }
+        if scancode == SC_BACKSPACE {
+            return self.hangul.is_composing();
+        }
+        if scancode == SC_CAPSLOCK && self.config.capslock_as_backspace && !mods.shift {
+            return true;
+        }
+        keymap::mapping_by_scancode(scancode).is_some()
+    }
+
+    pub fn on_key_down(&mut self, scancode: u16, vk: u16, mods: Modifiers) -> KeyAction {
+        if vk == VK_HANGUL {
+            let committed = self.toggle_mode().into_iter().collect();
+            return KeyAction {
+                committed,
+                composing: None,
+                consumed: true,
+                pass_backspace: false,
+            };
+        }
+
+        if Self::is_right_alt(scancode, vk) {
+            self.ralt_down = true;
+            self.ralt_chord_used = false;
+            return KeyAction::pass();
+        }
+
+        if self.ralt_down {
+            self.ralt_chord_used = true;
+        }
+
+        if mods.ctrl || mods.alt || mods.win {
+            let flushed = self.hangul.flush();
+            return KeyAction {
+                committed: flushed.into_iter().collect(),
+                composing: None,
+                consumed: false,
+                pass_backspace: false,
+            };
+        }
+
+        if scancode == SC_BACKSPACE {
+            return if self.hangul.backspace() {
+                KeyAction {
+                    committed: String::new(),
+                    composing: self.hangul.composing(),
+                    consumed: true,
+                    pass_backspace: false,
+                }
+            } else {
+                KeyAction::pass()
+            };
+        }
+
+        if scancode == SC_CAPSLOCK && self.config.capslock_as_backspace && !mods.shift {
+            return if self.hangul.backspace() {
+                KeyAction {
+                    committed: String::new(),
+                    composing: self.hangul.composing(),
+                    consumed: true,
+                    pass_backspace: false,
+                }
+            } else {
+                KeyAction {
+                    committed: String::new(),
+                    composing: None,
+                    consumed: true,
+                    pass_backspace: true,
+                }
+            };
+        }
+
+        match self.mode {
+            InputMode::English => {
+                let Some(mapping) = keymap::mapping_by_scancode(scancode) else {
+                    return KeyAction::pass();
+                };
+                let (base, shifted) = self.config.profile.pair(mapping);
+                // CapsLock affects alphabetic letters only, never colemakp symbol swaps.
+                let is_alpha = base.is_ascii_alphabetic() && shifted.is_ascii_alphabetic();
+                let effective_shift = if is_alpha {
+                    mods.shift ^ mods.caps_lock
+                } else {
+                    mods.shift
+                };
+                let ch = if effective_shift { shifted } else { base };
+                KeyAction {
+                    committed: ch.to_string(),
+                    composing: None,
+                    consumed: true,
+                    pass_backspace: false,
+                }
+            }
+            InputMode::Hangul => {
+                let Some(qwerty_ch) =
+                    keymap::lookup_by_scancode(scancode, mods.shift, Profile::Qwerty)
+                else {
+                    let flushed = self.hangul.flush();
+                    return KeyAction {
+                        committed: flushed.into_iter().collect(),
+                        composing: None,
+                        consumed: false,
+                        pass_backspace: false,
+                    };
+                };
+
+                if let Some(jamo) = qwerty_char_to_jamo(qwerty_ch) {
+                    let committed = self.hangul.push_jamo(jamo).into_iter().collect();
+                    KeyAction {
+                        committed,
+                        composing: self.hangul.composing(),
+                        consumed: true,
+                        pass_backspace: false,
+                    }
+                } else {
+                    let mut committed = String::new();
+                    if let Some(flushed) = self.hangul.flush() {
+                        committed.push(flushed);
+                    }
+                    committed.push(qwerty_ch);
+                    KeyAction {
+                        committed,
+                        composing: None,
+                        consumed: true,
+                        pass_backspace: false,
+                    }
+                }
+            }
+        }
+    }
+
+    /// Handles key-up for tap-to-toggle `Right Alt`. Returns any flushed char if toggled.
+    pub fn on_key_up(&mut self, scancode: u16, vk: u16) -> KeyAction {
+        if Self::is_right_alt(scancode, vk) && self.ralt_down {
+            let should_toggle = !self.ralt_chord_used;
+            self.ralt_down = false;
+            self.ralt_chord_used = false;
+            if should_toggle {
+                let committed = self.toggle_mode().into_iter().collect();
+                return KeyAction {
+                    committed,
+                    composing: None,
+                    consumed: true,
+                    pass_backspace: false,
+                };
+            }
+        }
+        KeyAction::pass()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sc(code: &str) -> u16 {
+        keymap::scancode_for_code(code).unwrap()
+    }
+
+    #[test]
+    fn capslock_only_affects_letters_not_colemakp_swaps() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        let caps = Modifiers {
+            caps_lock: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(engine.on_key_down(sc("KeyK"), 0, caps).committed, "E");
+        assert_eq!(engine.on_key_down(sc("Digit1"), 0, caps).committed, "!");
+        assert_eq!(
+            engine.on_key_down(sc("BracketLeft"), 0, caps).committed,
+            "{"
+        );
+        let caps_shift = Modifiers {
+            caps_lock: true,
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(engine.on_key_down(sc("KeyK"), 0, caps_shift).committed, "e");
+        assert_eq!(
+            engine.on_key_down(sc("Digit1"), 0, caps_shift).committed,
+            "1"
+        );
+    }
+
+    #[test]
+    fn right_alt_tap_toggles_but_chord_does_not() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        assert_eq!(engine.mode(), InputMode::English);
+
+        // Tap Right Alt -> toggles to Hangul
+        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
+        let up = engine.on_key_up(SC_RALT, VK_RMENU);
+        assert!(up.consumed);
+        assert_eq!(engine.mode(), InputMode::Hangul);
+
+        // Type 'ㅎ' then Right Alt + 'x' chord -> must NOT toggle
+        let a = engine.on_key_down(sc("KeyG"), 0, Modifiers::default());
+        assert_eq!(a.composing, Some('ㅎ'));
+        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
+        let chord = engine.on_key_down(
+            sc("KeyX"),
+            0,
+            Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        );
+        assert!(!chord.consumed);
+        assert_eq!(chord.committed, "ㅎ");
+        let up2 = engine.on_key_up(SC_RALT, VK_RMENU);
+        assert!(!up2.consumed);
+        assert_eq!(engine.mode(), InputMode::Hangul);
+    }
+
+    #[test]
+    fn vk_hangul_and_ctrl_shortcut_flush_composition() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        engine.on_key_down(0, VK_HANGUL, Modifiers::default());
+        assert_eq!(engine.mode(), InputMode::Hangul);
+
+        for code in ["KeyG", "KeyK", "KeyS"] {
+            engine.on_key_down(sc(code), 0, Modifiers::default());
+        }
+        assert_eq!(engine.composing(), Some('한'));
+
+        let ctrl_c = engine.on_key_down(
+            sc("KeyC"),
+            0,
+            Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+        );
+        assert!(!ctrl_c.consumed);
+        assert_eq!(ctrl_c.committed, "한");
+        assert_eq!(engine.composing(), None);
+
+        let toggle = engine.on_key_down(0, VK_HANGUL, Modifiers::default());
+        assert!(toggle.consumed);
+        assert_eq!(engine.mode(), InputMode::English);
+    }
+
+    #[test]
+    fn will_handle_key_down_does_not_mutate_state() {
+        let engine = InputEngine::new(EngineConfig::default());
+        assert!(engine.will_handle_key_down(sc("KeyK"), 0, Modifiers::default()));
+        assert!(!engine.will_handle_key_down(sc("KeyK"), 0, Modifiers { ctrl: true, ..Modifiers::default() }));
+        assert!(!engine.will_handle_key_down(sc("KeyK"), 0, Modifiers { win: true, ..Modifiers::default() }));
+        assert!(!engine.will_handle_key_down(sc("KeyK"), 0, Modifiers { alt: true, ..Modifiers::default() }));
+        assert!(engine.will_handle_key_down(0, VK_HANGUL, Modifiers::default()));
+        assert!(!engine.will_handle_key_down(SC_RALT, VK_RMENU, Modifiers::default()));
+        assert_eq!(engine.mode(), InputMode::English);
+    }
+}
