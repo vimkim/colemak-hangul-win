@@ -1,0 +1,107 @@
+set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+# List available recipes
+[private]
+default:
+    @just --list
+
+# Install the primary variant (colemakp-capslock-unmapped)
+[group('install')]
+install:
+    pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-unmapped
+
+# Uninstall the primary variant (colemakp-capslock-unmapped)
+[group('install')]
+uninstall:
+    pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -Variant colemakp-capslock-unmapped
+
+# Uninstall all four Colemak KRW variants
+[group('install')]
+uninstall-all:
+    pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -All
+
+# Install colemakp_capslock_unmapped.dll (Colemakp KRW)
+[group('install')]
+install-colemakp_capslock_unmapped:
+    pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-unmapped
+
+# Install colemak_capslock_unmapped.dll (Colemak KRW)
+[group('install')]
+install-colemak_capslock_unmapped:
+    pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemak-capslock-unmapped
+
+# Install colemakp_capslock_to_backspace.dll (Colemakp KRW, Caps->Bksp)
+[group('install')]
+install-colemakp_capslock_to_backspace:
+    pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-to-backspace
+
+# Install colemak_capslock_to_backspace.dll (Colemak KRW, Caps->Bksp)
+[group('install')]
+install-colemak_capslock_to_backspace:
+    pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemak-capslock-to-backspace
+
+# Uninstall colemakp_capslock_unmapped.dll
+[group('install')]
+uninstall-colemakp_capslock_unmapped:
+    pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -Variant colemakp-capslock-unmapped
+
+# Uninstall colemak_capslock_unmapped.dll
+[group('install')]
+uninstall-colemak_capslock_unmapped:
+    pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -Variant colemak-capslock-unmapped
+
+# Uninstall colemakp_capslock_to_backspace.dll
+[group('install')]
+uninstall-colemakp_capslock_to_backspace:
+    pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -Variant colemakp-capslock-to-backspace
+
+# Uninstall colemak_capslock_to_backspace.dll
+[group('install')]
+uninstall-colemak_capslock_to_backspace:
+    pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -Variant colemak-capslock-to-backspace
+
+# Run workspace tests and clippy lints
+[group('dev')]
+check:
+    cargo test --workspace
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Run workspace unit tests
+[group('dev')]
+test:
+    cargo test --workspace
+
+# Run clippy lints with warnings denied
+[group('dev')]
+lint:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+# Format all Rust crates
+[group('dev')]
+fmt:
+    cargo fmt --all
+
+# Build debug artifacts for all crates and variant DLLs
+[group('dev')]
+build:
+    cargo build --workspace
+
+# Build release artifacts for all crates and variant DLLs
+[group('dev')]
+build-release:
+    cargo build --workspace --release
+
+# Simulate Korean + Right Alt + colemakp typing in the terminal
+[group('dev')]
+simulate:
+    cargo run -q -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
+
+# Print the colemakp 47-key mapping table
+[group('dev')]
+keymap:
+    cargo run -q -p colemak-krw-cli -- keymap --profile colemakp
+
+# Remove Cargo build artifacts
+[group('dev')]
+clean:
+    cargo clean

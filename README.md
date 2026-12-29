@@ -35,9 +35,10 @@ Install a single DLL for zero clutter, or install multiple variants side by side
 
 ## Quickstart
 
-Build all four DLLs, run unit tests, and simulate typing in the terminal:
+Browse tasks interactively with `just --choose`, or build, test, and simulate typing directly:
 
 ```sh
+just --choose
 cargo test --workspace
 cargo build --workspace
 cargo run -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
@@ -73,15 +74,15 @@ OK: colemakp_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassO
 
 ## Manual registration
 
-Automated builds never modify the Windows Registry. To register a single variant manually from an elevated prompt after `cargo build --workspace --release`:
+Automated builds never modify the Windows Registry. Use `just` (which self-elevates only the copy to `C:\Program Files\ColemakKRW` and `regsvr32`, keeping existing IMEs such as Nalgaeset intact):
 
 ```sh
-regsvr32 target\release\colemakp_capslock_unmapped.dll
-# To unregister:
-regsvr32 /u target\release\colemakp_capslock_unmapped.dll
+just install
+just uninstall
+just uninstall-all
 ```
 
-Replace the DLL filename with any variant from the table above. When multiple variants are registered, switch between them using Windows `Win+Space`.
+Per-variant recipes are also available in `just --choose` (for example `just install-colemakp_capslock_unmapped` or `just uninstall-colemak_capslock_to_backspace`). When multiple variants are registered, switch between them using Windows `Win+Space`.
 
 ## Development and license
 

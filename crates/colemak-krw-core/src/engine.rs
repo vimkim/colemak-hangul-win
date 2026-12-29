@@ -62,7 +62,6 @@ pub struct InputEngine {
     mode: InputMode,
     hangul: HangulComposer,
     ralt_down: bool,
-    ralt_chord_used: bool,
 }
 
 impl InputEngine {
@@ -72,7 +71,6 @@ impl InputEngine {
             mode: InputMode::English,
             hangul: HangulComposer::new(),
             ralt_down: false,
-            ralt_chord_used: false,
         }
     }
 
@@ -115,7 +113,6 @@ impl InputEngine {
     pub fn reset(&mut self) {
         self.hangul.reset();
         self.ralt_down = false;
-        self.ralt_chord_used = false;
     }
 
     fn is_right_alt(scancode: u16, vk: u16) -> bool {
@@ -127,8 +124,8 @@ impl InputEngine {
         if vk == VK_HANGUL {
             return true;
         }
-        if Self::is_right_alt(scancode, vk) {
-            return false;
+        if Self::is_right_alt(scancode, vk) && !mods.ctrl && !mods.win {
+            return true;
         }
         if mods.ctrl || mods.alt || mods.win {
             return false;
@@ -142,10 +139,10 @@ impl InputEngine {
         keymap::mapping_by_scancode(scancode).is_some()
     }
 
-    /// Read-only predicate for TSF `OnTestKeyUp` so `Right Alt` taps reach `OnKeyUp`
-    /// and do not activate the host window's menu bar.
+    /// Read-only predicate for TSF `OnTestKeyUp` so the `Right Alt` release (`WM_SYSKEYUP`)
+    /// is consumed and does not activate the host window's menu bar.
     pub fn will_handle_key_up(&self, scancode: u16, vk: u16) -> bool {
-        Self::is_right_alt(scancode, vk) && self.ralt_down && !self.ralt_chord_used
+        Self::is_right_alt(scancode, vk) && self.ralt_down
     }
 
     pub fn on_key_down(&mut self, scancode: u16, vk: u16, mods: Modifiers) -> KeyAction {
@@ -159,14 +156,24 @@ impl InputEngine {
             };
         }
 
-        if Self::is_right_alt(scancode, vk) {
-            self.ralt_down = true;
-            self.ralt_chord_used = false;
-            return KeyAction::pass();
-        }
-
-        if self.ralt_down {
-            self.ralt_chord_used = true;
+        if Self::is_right_alt(scancode, vk) && !mods.ctrl && !mods.win {
+            if !self.ralt_down {
+                self.ralt_down = true;
+                let committed = self.toggle_mode().into_iter().collect();
+                return KeyAction {
+                    committed,
+                    composing: None,
+                    consumed: true,
+                    pass_backspace: false,
+                };
+            }
+            // Ignore auto-repeat while Right Alt is held down.
+            return KeyAction {
+                committed: String::new(),
+                composing: self.hangul.composing(),
+                consumed: true,
+                pass_backspace: false,
+            };
         }
 
         if mods.ctrl || mods.alt || mods.win {
@@ -272,21 +279,17 @@ impl InputEngine {
         }
     }
 
-    /// Handles key-up for tap-to-toggle `Right Alt`. Returns any flushed char if toggled.
+    /// Consumes the `Right Alt` key-up event corresponding to an instant key-down toggle
+    /// so the host window's menu bar is never activated.
     pub fn on_key_up(&mut self, scancode: u16, vk: u16) -> KeyAction {
         if Self::is_right_alt(scancode, vk) && self.ralt_down {
-            let should_toggle = !self.ralt_chord_used;
             self.ralt_down = false;
-            self.ralt_chord_used = false;
-            if should_toggle {
-                let committed = self.toggle_mode().into_iter().collect();
-                return KeyAction {
-                    committed,
-                    composing: None,
-                    consumed: true,
-                    pass_backspace: false,
-                };
-            }
+            return KeyAction {
+                committed: String::new(),
+                composing: self.hangul.composing(),
+                consumed: true,
+                pass_backspace: false,
+            };
         }
         KeyAction::pass()
     }
@@ -326,32 +329,44 @@ mod tests {
     }
 
     #[test]
-    fn right_alt_tap_toggles_but_chord_does_not() {
+    fn right_alt_toggles_on_key_down_ignores_repeat_and_consumes_key_up() {
         let mut engine = InputEngine::new(EngineConfig::default());
         assert_eq!(engine.mode(), InputMode::English);
 
-        // Tap Right Alt -> toggles to Hangul
-        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
-        let up = engine.on_key_up(SC_RALT, VK_RMENU);
-        assert!(up.consumed);
+        // Windows sets VK_MENU (alt=true) during Right Alt key-down itself.
+        let ralt_mods = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        assert!(engine.will_handle_key_down(SC_RALT, VK_RMENU, ralt_mods));
+        let down = engine.on_key_down(SC_RALT, VK_RMENU, ralt_mods);
+        assert!(down.consumed);
         assert_eq!(engine.mode(), InputMode::Hangul);
 
-        // Type 'ㅎ' then Right Alt + 'x' chord -> must NOT toggle
-        let a = engine.on_key_down(sc("KeyG"), 0, Modifiers::default());
-        assert_eq!(a.composing, Some('ㅎ'));
-        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
-        let chord = engine.on_key_down(
-            sc("KeyX"),
-            0,
-            Modifiers {
-                alt: true,
-                ..Modifiers::default()
-            },
-        );
-        assert!(!chord.consumed);
-        assert_eq!(chord.committed, "ㅎ");
-        let up2 = engine.on_key_up(SC_RALT, VK_RMENU);
-        assert!(!up2.consumed);
+        // Auto-repeat while held must NOT toggle again.
+        let repeat = engine.on_key_down(SC_RALT, VK_RMENU, ralt_mods);
+        assert!(repeat.consumed);
+        assert_eq!(engine.mode(), InputMode::Hangul);
+
+        // Key-up must be handled and consumed to suppress menu-bar focus.
+        assert!(engine.will_handle_key_up(SC_RALT, VK_RMENU));
+        let up = engine.on_key_up(SC_RALT, VK_RMENU);
+        assert!(up.consumed);
+        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
+        assert_eq!(engine.mode(), InputMode::Hangul);
+
+        // Ctrl+Right Alt (AltGr-like chord) must NOT toggle.
+        let ctrl_ralt = Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Modifiers::default()
+        };
+        assert!(!engine.will_handle_key_down(SC_RALT, VK_RMENU, ctrl_ralt));
+
+        // Left Alt (scancode 0x38, VK_LMENU 0xA4) must pass through untouched.
+        assert!(!engine.will_handle_key_down(0x38, 0xA4, ralt_mods));
+        let lalt = engine.on_key_down(0x38, 0xA4, ralt_mods);
+        assert!(!lalt.consumed);
         assert_eq!(engine.mode(), InputMode::Hangul);
     }
 
@@ -391,38 +406,22 @@ mod tests {
         assert!(!engine.will_handle_key_down(sc("KeyK"), 0, Modifiers { win: true, ..Modifiers::default() }));
         assert!(!engine.will_handle_key_down(sc("KeyK"), 0, Modifiers { alt: true, ..Modifiers::default() }));
         assert!(engine.will_handle_key_down(0, VK_HANGUL, Modifiers::default()));
-        assert!(!engine.will_handle_key_down(SC_RALT, VK_RMENU, Modifiers::default()));
+        assert!(engine.will_handle_key_down(SC_RALT, VK_RMENU, Modifiers::default()));
         assert_eq!(engine.mode(), InputMode::English);
     }
 
     #[test]
-    fn will_handle_key_up_matches_right_alt_tap_only() {
+    fn will_handle_key_up_matches_active_right_alt_only() {
         let mut engine = InputEngine::new(EngineConfig::default());
         assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
 
-        // Standalone Right Alt press -> key-up should be handled
         engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
         assert!(engine.will_handle_key_up(SC_RALT, VK_RMENU));
         assert!(!engine.will_handle_key_up(sc("KeyX"), 0));
 
-        // After key-up, no longer pending
         let up = engine.on_key_up(SC_RALT, VK_RMENU);
         assert!(up.consumed);
         assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
-
-        // Right Alt + KeyX chord -> key-up must NOT be handled
-        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
-        engine.on_key_down(
-            sc("KeyX"),
-            0,
-            Modifiers {
-                alt: true,
-                ..Modifiers::default()
-            },
-        );
-        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
-        let up2 = engine.on_key_up(SC_RALT, VK_RMENU);
-        assert!(!up2.consumed);
     }
 
     #[test]

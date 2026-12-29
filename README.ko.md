@@ -35,9 +35,10 @@ Colemak KRW는 Rust로 작성한 네이티브 Windows TSF(Text Services Framewor
 
 ## 빠른 시작
 
-4개 변형 DLL을 모두 빌드하고 단위 테스트와 터미널 입력 시뮬레이션을 실행합니다.
+`just --choose`로 작업을 고르거나, 직접 빌드·테스트·시뮬레이션을 실행합니다.
 
 ```sh
+just --choose
 cargo test --workspace
 cargo build --workspace
 cargo run -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
@@ -73,15 +74,15 @@ OK: colemakp_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassO
 
 ## 수동 등록 및 해제
 
-빌드 과정은 Windows 레지스트리를 건드리지 않습니다. `cargo build --workspace --release` 실행 후 관리자 권한 프롬프트에서 원하는 변형 DLL을 수동 등록합니다.
+빌드 과정은 Windows 레지스트리를 건드리지 않습니다. `just` 레시피를 사용하면 `C:\Program Files\ColemakKRW` 복사 및 `regsvr32` 단계만 UAC로 권한을 요청하며, 기존 입력기(날개셋 등)는 그대로 유지됩니다.
 
 ```sh
-regsvr32 target\release\colemakp_capslock_unmapped.dll
-# To unregister:
-regsvr32 /u target\release\colemakp_capslock_unmapped.dll
+just install
+just uninstall
+just uninstall-all
 ```
 
-위 표의 다른 DLL 파일명으로 바꿔 등록할 수 있으며, 여러 변형을 동시에 설치하면 Windows의 `Win+Space`로 전환합니다.
+개별 변형 레시피(`just install-colemakp_capslock_unmapped`, `just uninstall-colemak_capslock_to_backspace` 등)도 `just --choose`에서 바로 선택할 수 있습니다. 여러 변형을 동시에 설치하면 Windows의 `Win+Space`로 전환합니다.
 
 ## 개발 및 라이선스
 

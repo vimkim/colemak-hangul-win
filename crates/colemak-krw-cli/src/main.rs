@@ -124,8 +124,9 @@ fn cmd_simulate(args: &[String]) -> ExitCode {
 
         let action = match key_name {
             "AltRight" | "RAlt" => {
-                let _ = engine.on_key_down(SC_RALT, VK_RMENU, mods);
-                engine.on_key_up(SC_RALT, VK_RMENU)
+                let action = engine.on_key_down(SC_RALT, VK_RMENU, mods);
+                let _ = engine.on_key_up(SC_RALT, VK_RMENU);
+                action
             }
             "Hangul" | "VK_HANGUL" => engine.on_key_down(0, VK_HANGUL, mods),
             "Backspace" => engine.on_key_down(SC_BACKSPACE, 0x08, mods),
