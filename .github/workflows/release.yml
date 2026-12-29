@@ -54,7 +54,9 @@ jobs:
           $skip = "false"
           if ("${{ github.event_name }}" -eq "push") {
               $assetCountRaw = & gh release view $tag --json assets --jq '.assets | length' 2>$null
-              if ($LASTEXITCODE -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 6)) {
+              $viewExit = $LASTEXITCODE
+              $global:LASTEXITCODE = 0
+              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 6)) {
                   Write-Host "Release $tag already has $assetCountRaw assets; skipping duplicate CI build for push trigger."
                   $skip = "true"
               }
@@ -222,7 +224,9 @@ jobs:
           $tag = $env:TAG
           $assets = Get-ChildItem -LiteralPath "dist" -File | ForEach-Object { $_.FullName }
           & gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
+          if ($releaseExists) {
               & gh release upload $tag @assets --clobber
           } else {
               & gh release create $tag @assets --title "Colemak KRW $tag" --generate-notes
