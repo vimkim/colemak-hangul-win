@@ -4,6 +4,10 @@ members = [
     "crates/colemak-krw-core",
     "crates/colemak-krw-tsf",
     "crates/colemak-krw-cli",
+    "crates/variants/colemak-capslock-unmapped",
+    "crates/variants/colemakp-capslock-unmapped",
+    "crates/variants/colemak-capslock-to-backspace",
+    "crates/variants/colemakp-capslock-to-backspace",
 ]
 
 [workspace.package]

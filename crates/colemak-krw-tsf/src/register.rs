@@ -12,10 +12,7 @@ use windows::Win32::UI::TextServices::{
 };
 use windows_core::{GUID, HSTRING, PCWSTR, Result};
 
-use crate::guid::{
-    CLSID_COLEMAK_KRW, CLSID_COLEMAK_KRW_STR, GUID_PROFILE_COLEMAK, GUID_PROFILE_COLEMAKP,
-    LANGID_KOREAN,
-};
+use crate::variant::{LANGID_KOREAN, VariantSpec};
 
 const CATEGORIES: [GUID; 5] = [
     GUID_TFCAT_TIP_KEYBOARD,
@@ -54,9 +51,8 @@ fn reg_set_sz(subkey: &str, name: Option<&str>, value: &str) -> Result<()> {
     };
     status.ok()?;
     let value_w: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-    let bytes = unsafe {
-        std::slice::from_raw_parts(value_w.as_ptr() as *const u8, value_w.len() * 2)
-    };
+    let bytes =
+        unsafe { std::slice::from_raw_parts(value_w.as_ptr() as *const u8, value_w.len() * 2) };
     let name_w = name.map(HSTRING::from);
     let name_ptr = name_w
         .as_ref()
@@ -65,44 +61,31 @@ fn reg_set_sz(subkey: &str, name: Option<&str>, value: &str) -> Result<()> {
     res.ok()
 }
 
-pub fn register_server(hmodule: HMODULE) -> Result<()> {
+pub fn register_server(hmodule: HMODULE, variant: &VariantSpec) -> Result<()> {
     let dll_path_w = module_path_utf16(hmodule)?;
     let dll_path = String::from_utf16_lossy(&dll_path_w[..dll_path_w.len() - 1]);
 
-    let clsid_key = format!("CLSID\\{CLSID_COLEMAK_KRW_STR}");
+    let clsid_key = format!("CLSID\\{}", variant.clsid_str);
     let inproc_key = format!("{clsid_key}\\InprocServer32");
-    reg_set_sz(&clsid_key, None, "Colemak KRW IME")?;
+    reg_set_sz(&clsid_key, None, variant.display_name)?;
     reg_set_sz(&inproc_key, None, &dll_path)?;
     reg_set_sz(&inproc_key, Some("ThreadingModel"), "Apartment")?;
 
     let profile_mgr: ITfInputProcessorProfileMgr =
         unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)? };
 
-    let desc_colemakp: Vec<u16> = "Colemak KRW (colemakp)".encode_utf16().collect();
-    let desc_colemak: Vec<u16> = "Colemak KRW (colemak)".encode_utf16().collect();
+    let desc: Vec<u16> = variant.display_name.encode_utf16().collect();
     unsafe {
         profile_mgr.RegisterProfile(
-            &CLSID_COLEMAK_KRW,
+            &variant.clsid,
             LANGID_KOREAN,
-            &GUID_PROFILE_COLEMAKP,
-            &desc_colemakp,
+            &variant.profile_guid,
+            &desc,
             &[],
             0,
             Default::default(),
             0,
             true,
-            0,
-        )?;
-        profile_mgr.RegisterProfile(
-            &CLSID_COLEMAK_KRW,
-            LANGID_KOREAN,
-            &GUID_PROFILE_COLEMAK,
-            &desc_colemak,
-            &[],
-            0,
-            Default::default(),
-            0,
-            false,
             0,
         )?;
     }
@@ -111,19 +94,19 @@ pub fn register_server(hmodule: HMODULE) -> Result<()> {
         unsafe { CoCreateInstance(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)? };
     for cat in CATEGORIES {
         unsafe {
-            cat_mgr.RegisterCategory(&CLSID_COLEMAK_KRW, &cat, &CLSID_COLEMAK_KRW)?;
+            cat_mgr.RegisterCategory(&variant.clsid, &cat, &variant.clsid)?;
         }
     }
     Ok(())
 }
 
-pub fn unregister_server() -> Result<()> {
-    if let Ok(cat_mgr) =
-        unsafe { CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER) }
-    {
+pub fn unregister_server(variant: &VariantSpec) -> Result<()> {
+    if let Ok(cat_mgr) = unsafe {
+        CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)
+    } {
         for cat in CATEGORIES {
             unsafe {
-                let _ = cat_mgr.UnregisterCategory(&CLSID_COLEMAK_KRW, &cat, &CLSID_COLEMAK_KRW);
+                let _ = cat_mgr.UnregisterCategory(&variant.clsid, &cat, &variant.clsid);
             }
         }
     }
@@ -137,21 +120,15 @@ pub fn unregister_server() -> Result<()> {
     } {
         unsafe {
             let _ = profile_mgr.UnregisterProfile(
-                &CLSID_COLEMAK_KRW,
+                &variant.clsid,
                 LANGID_KOREAN,
-                &GUID_PROFILE_COLEMAKP,
-                0,
-            );
-            let _ = profile_mgr.UnregisterProfile(
-                &CLSID_COLEMAK_KRW,
-                LANGID_KOREAN,
-                &GUID_PROFILE_COLEMAK,
+                &variant.profile_guid,
                 0,
             );
         }
     }
 
-    let clsid_key = HSTRING::from(format!("CLSID\\{CLSID_COLEMAK_KRW_STR}"));
+    let clsid_key = HSTRING::from(format!("CLSID\\{}", variant.clsid_str));
     unsafe {
         let _ = RegDeleteTreeW(HKEY_CLASSES_ROOT, PCWSTR(clsid_key.as_ptr()));
     }

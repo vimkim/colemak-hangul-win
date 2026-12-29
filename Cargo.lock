@@ -3,6 +3,24 @@
 version = 4
 
 [[package]]
+name = "colemak-capslock-to-backspace"
+version = "0.1.0"
+dependencies = [
+ "colemak-krw-core",
+ "colemak-krw-tsf",
+ "windows-core",
+]
+
+[[package]]
+name = "colemak-capslock-unmapped"
+version = "0.1.0"
+dependencies = [
+ "colemak-krw-core",
+ "colemak-krw-tsf",
+ "windows-core",
+]
+
+[[package]]
 name = "colemak-krw-cli"
 version = "0.1.0"
 dependencies = [
@@ -23,6 +41,24 @@ version = "0.1.0"
 dependencies = [
  "colemak-krw-core",
  "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "colemakp-capslock-to-backspace"
+version = "0.1.0"
+dependencies = [
+ "colemak-krw-core",
+ "colemak-krw-tsf",
+ "windows-core",
+]
+
+[[package]]
+name = "colemakp-capslock-unmapped"
+version = "0.1.0"
+dependencies = [
+ "colemak-krw-core",
+ "colemak-krw-tsf",
  "windows-core",
 ]
 

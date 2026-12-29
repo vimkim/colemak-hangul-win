@@ -1,0 +1,21 @@
+{
+  "type": "architecture",
+  "title": "Colemak KRW 4-variant TSF architecture",
+  "nodes": [
+    { "id": "ssot", "label": "spec/colemakp.json", "detail": "47 ANSI-104 keys (SSOT v1.0.0)" },
+    { "id": "core", "label": "colemak-krw-core", "detail": "build.rs keymap, Dubeolsik automata, InputEngine" },
+    { "id": "tsf", "label": "colemak-krw-tsf (rlib)", "detail": "ITfTextInputProcessorEx, ITfKeyEventSink, ITfEditSession, ITfLangBarItemButton, export_tsf_variant!" },
+    { "id": "v1", "label": "colemakp_capslock_unmapped.dll", "detail": "Colemakp KRW (primary target)" },
+    { "id": "v2", "label": "colemak_capslock_unmapped.dll", "detail": "Colemak KRW" },
+    { "id": "v3", "label": "colemakp_capslock_to_backspace.dll", "detail": "Colemakp KRW (Caps->Bksp)" },
+    { "id": "v4", "label": "colemak_capslock_to_backspace.dll", "detail": "Colemak KRW (Caps->Bksp)" }
+  ],
+  "edges": [
+    { "from": "ssot", "to": "core" },
+    { "from": "core", "to": "tsf" },
+    { "from": "tsf", "to": "v1" },
+    { "from": "tsf", "to": "v2" },
+    { "from": "tsf", "to": "v3" },
+    { "from": "tsf", "to": "v4" }
+  ]
+}

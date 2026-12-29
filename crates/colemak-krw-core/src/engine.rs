@@ -32,7 +32,7 @@ impl Default for EngineConfig {
     fn default() -> Self {
         Self {
             profile: Profile::Colemakp,
-            capslock_as_backspace: true,
+            capslock_as_backspace: false,
         }
     }
 }
@@ -142,6 +142,12 @@ impl InputEngine {
         keymap::mapping_by_scancode(scancode).is_some()
     }
 
+    /// Read-only predicate for TSF `OnTestKeyUp` so `Right Alt` taps reach `OnKeyUp`
+    /// and do not activate the host window's menu bar.
+    pub fn will_handle_key_up(&self, scancode: u16, vk: u16) -> bool {
+        Self::is_right_alt(scancode, vk) && self.ralt_down && !self.ralt_chord_used
+    }
+
     pub fn on_key_down(&mut self, scancode: u16, vk: u16, mods: Modifiers) -> KeyAction {
         if vk == VK_HANGUL {
             let committed = self.toggle_mode().into_iter().collect();
@@ -186,22 +192,25 @@ impl InputEngine {
             };
         }
 
-        if scancode == SC_CAPSLOCK && self.config.capslock_as_backspace && !mods.shift {
-            return if self.hangul.backspace() {
-                KeyAction {
-                    committed: String::new(),
-                    composing: self.hangul.composing(),
-                    consumed: true,
-                    pass_backspace: false,
-                }
-            } else {
-                KeyAction {
-                    committed: String::new(),
-                    composing: None,
-                    consumed: true,
-                    pass_backspace: true,
-                }
-            };
+        if scancode == SC_CAPSLOCK {
+            if self.config.capslock_as_backspace && !mods.shift {
+                return if self.hangul.backspace() {
+                    KeyAction {
+                        committed: String::new(),
+                        composing: self.hangul.composing(),
+                        consumed: true,
+                        pass_backspace: false,
+                    }
+                } else {
+                    KeyAction {
+                        committed: String::new(),
+                        composing: None,
+                        consumed: true,
+                        pass_backspace: true,
+                    }
+                };
+            }
+            return KeyAction::pass();
         }
 
         match self.mode {
@@ -384,5 +393,86 @@ mod tests {
         assert!(engine.will_handle_key_down(0, VK_HANGUL, Modifiers::default()));
         assert!(!engine.will_handle_key_down(SC_RALT, VK_RMENU, Modifiers::default()));
         assert_eq!(engine.mode(), InputMode::English);
+    }
+
+    #[test]
+    fn will_handle_key_up_matches_right_alt_tap_only() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
+
+        // Standalone Right Alt press -> key-up should be handled
+        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
+        assert!(engine.will_handle_key_up(SC_RALT, VK_RMENU));
+        assert!(!engine.will_handle_key_up(sc("KeyX"), 0));
+
+        // After key-up, no longer pending
+        let up = engine.on_key_up(SC_RALT, VK_RMENU);
+        assert!(up.consumed);
+        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
+
+        // Right Alt + KeyX chord -> key-up must NOT be handled
+        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
+        engine.on_key_down(
+            sc("KeyX"),
+            0,
+            Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        );
+        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
+        let up2 = engine.on_key_up(SC_RALT, VK_RMENU);
+        assert!(!up2.consumed);
+    }
+
+    #[test]
+    fn capslock_unmapped_passes_through_in_english_and_hangul() {
+        let mut engine = InputEngine::new(EngineConfig {
+            profile: Profile::Colemakp,
+            capslock_as_backspace: false,
+        });
+        let en = engine.on_key_down(SC_CAPSLOCK, 0x14, Modifiers::default());
+        assert!(!en.consumed);
+        assert!(!en.pass_backspace);
+
+        engine.set_mode(InputMode::Hangul);
+        engine.on_key_down(sc("KeyG"), 0, Modifiers::default());
+        engine.on_key_down(sc("KeyK"), 0, Modifiers::default());
+        assert_eq!(engine.composing(), Some('하'));
+
+        let ko = engine.on_key_down(SC_CAPSLOCK, 0x14, Modifiers::default());
+        assert!(!ko.consumed);
+        assert!(!ko.pass_backspace);
+        assert_eq!(engine.composing(), Some('하'));
+    }
+
+    #[test]
+    fn capslock_to_backspace_decomposes_hangul_and_passes_backspace_when_empty() {
+        let mut engine = InputEngine::new(EngineConfig {
+            profile: Profile::Colemakp,
+            capslock_as_backspace: true,
+        });
+        let empty = engine.on_key_down(SC_CAPSLOCK, 0x14, Modifiers::default());
+        assert!(empty.consumed);
+        assert!(empty.pass_backspace);
+
+        let shifted = engine.on_key_down(
+            SC_CAPSLOCK,
+            0x14,
+            Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        );
+        assert!(!shifted.consumed);
+        assert!(!shifted.pass_backspace);
+
+        engine.set_mode(InputMode::Hangul);
+        engine.on_key_down(sc("KeyG"), 0, Modifiers::default());
+        engine.on_key_down(sc("KeyK"), 0, Modifiers::default());
+        let bksp = engine.on_key_down(SC_CAPSLOCK, 0x14, Modifiers::default());
+        assert!(bksp.consumed);
+        assert!(!bksp.pass_backspace);
+        assert_eq!(bksp.composing, Some('ㅎ'));
     }
 }

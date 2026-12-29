@@ -6,10 +6,19 @@ use windows::Win32::UI::TextServices::ITfTextInputProcessorEx;
 use windows_core::{BOOL, GUID, IUnknown, Interface, Ref, Result, implement};
 
 use crate::text_service::ColemakKrwTextService;
+use crate::variant::VariantSpec;
 use crate::{dec_lock_count, inc_lock_count};
 
 #[implement(IClassFactory)]
-pub struct ClassFactory;
+pub struct ClassFactory {
+    variant: &'static VariantSpec,
+}
+
+impl ClassFactory {
+    pub fn new(variant: &'static VariantSpec) -> Self {
+        Self { variant }
+    }
+}
 
 impl IClassFactory_Impl for ClassFactory_Impl {
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
@@ -25,7 +34,7 @@ impl IClassFactory_Impl for ClassFactory_Impl {
         if punkouter.is_some() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let service: ITfTextInputProcessorEx = ColemakKrwTextService::new().into();
+        let service: ITfTextInputProcessorEx = ColemakKrwTextService::new(self.variant).into();
         unsafe { service.query(riid, ppvobject).ok() }
     }
 

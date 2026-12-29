@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-use colemak_krw_core::{EngineConfig, InputEngine, Modifiers, Profile};
+use colemak_krw_core::{InputEngine, Modifiers};
 use windows::Win32::Foundation::{FALSE, LPARAM, TRUE, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
@@ -10,55 +10,53 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::TextServices::{
     ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfEditSession,
-    ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfTextInputProcessor_Impl,
-    ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl, ITfThreadMgr, TF_ES_READWRITE,
-    TF_ES_SYNC,
+    ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem,
+    ITfLangBarItemButton, ITfLangBarItemMgr,
+    ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
+    ITfThreadMgr, TF_ES_READWRITE, TF_ES_SYNC,
 };
-use windows_core::{BOOL, GUID, IUnknownImpl, Interface, Ref, Result, implement};
+use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
 use crate::edit_session::CommitAndComposeEditSession;
+use crate::langbar::LangBarButton;
+use crate::variant::VariantSpec;
 use crate::{dec_object_count, inc_object_count};
 
 #[derive(Default)]
 pub struct CompositionSlot(pub Option<ITfComposition>);
 
-struct ServiceState {
+pub(crate) struct ServiceState {
     thread_mgr: Option<ITfThreadMgr>,
     client_id: u32,
-    engine: InputEngine,
+    pub(crate) engine: InputEngine,
 }
 
-impl Default for ServiceState {
-    fn default() -> Self {
+impl ServiceState {
+    fn new(variant: &VariantSpec) -> Self {
         Self {
             thread_mgr: None,
             client_id: 0,
-            engine: InputEngine::new(EngineConfig {
-                profile: Profile::Colemakp,
-                capslock_as_backspace: true,
-            }),
+            engine: InputEngine::new(variant.config),
         }
     }
 }
 
 #[implement(ITfTextInputProcessorEx, ITfKeyEventSink, ITfCompositionSink)]
 pub struct ColemakKrwTextService {
-    state: RefCell<ServiceState>,
+    variant: &'static VariantSpec,
+    state: Rc<RefCell<ServiceState>>,
     composition: Rc<RefCell<CompositionSlot>>,
-}
-
-impl Default for ColemakKrwTextService {
-    fn default() -> Self {
-        Self::new()
-    }
+    langbar: RefCell<Option<ComObject<LangBarButton>>>,
 }
 
 impl ColemakKrwTextService {
-    pub fn new() -> Self {
+    pub fn new(variant: &'static VariantSpec) -> Self {
         inc_object_count();
         Self {
-            state: RefCell::new(ServiceState::default()),
+            variant,
+            state: Rc::new(RefCell::new(ServiceState::new(variant))),
             composition: Rc::new(RefCell::new(CompositionSlot::default())),
+            langbar: RefCell::new(None),
         }
     }
 }
@@ -128,11 +126,32 @@ impl ColemakKrwTextService_Impl {
         let sink: ITfKeyEventSink = self.to_interface();
         unsafe { keystroke_mgr.AdviseKeyEventSink(tid, &sink, true)? };
 
-        let mut st = self.state.borrow_mut();
-        st.thread_mgr = Some(mgr);
-        st.client_id = tid;
-        st.engine.reset();
+        {
+            let mut st = self.state.borrow_mut();
+            st.thread_mgr = Some(mgr.clone());
+            st.client_id = tid;
+            st.engine.reset();
+        }
+
+        // Best-effort Language Bar indicator (`A` / `가`). Some hosts lack ITfLangBarItemMgr.
+        if let Ok(langbar_mgr) = mgr.cast::<ITfLangBarItemMgr>() {
+            let btn = ComObject::new(LangBarButton::new(
+                self.variant.clsid,
+                self.variant.display_name,
+                Rc::clone(&self.state),
+            ));
+            let item: ITfLangBarItem = btn.to_interface::<ITfLangBarItemButton>().cast()?;
+            if unsafe { langbar_mgr.AddItem(&item) }.is_ok() {
+                *self.langbar.borrow_mut() = Some(btn);
+            }
+        }
         Ok(())
+    }
+
+    fn notify_langbar(&self) {
+        if let Some(btn) = self.langbar.borrow().as_ref() {
+            btn.notify_update();
+        }
     }
 
     fn request_edit_session(
@@ -173,7 +192,17 @@ impl ITfTextInputProcessor_Impl for ColemakKrwTextService_Impl {
             (mgr, id)
         };
         self.composition.borrow_mut().0 = None;
+        let langbar_opt = self.langbar.borrow_mut().take();
         if let Some(mgr) = mgr_opt {
+            if let Some(btn) = langbar_opt {
+                if let Ok(langbar_mgr) = mgr.cast::<ITfLangBarItemMgr>() {
+                    if let Ok(item) = btn.to_interface::<ITfLangBarItemButton>().cast::<ITfLangBarItem>() {
+                        unsafe {
+                            let _ = langbar_mgr.RemoveItem(&item);
+                        }
+                    }
+                }
+            }
             if let Ok(keystroke_mgr) = mgr.cast::<ITfKeystrokeMgr>() {
                 unsafe {
                     let _ = keystroke_mgr.UnadviseKeyEventSink(tid);
@@ -227,7 +256,16 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
             let sc = extract_scancode(lparam);
             let vk = wparam.0 as u16;
             let mods = read_modifiers();
-            let action = self.state.borrow_mut().engine.on_key_down(sc, vk, mods);
+            let (mode_before, action, mode_after) = {
+                let mut st = self.state.borrow_mut();
+                let before = st.engine.mode();
+                let act = st.engine.on_key_down(sc, vk, mods);
+                let after = st.engine.mode();
+                (before, act, after)
+            };
+            if mode_before != mode_after {
+                self.notify_langbar();
+            }
             let has_active_comp = self.composition.borrow().0.is_some();
 
             if (!action.committed.is_empty() || action.composing.is_some() || has_active_comp)
@@ -249,10 +287,16 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
     fn OnTestKeyUp(
         &self,
         _pic: Ref<'_, ITfContext>,
-        _wparam: WPARAM,
-        _lparam: LPARAM,
+        wparam: WPARAM,
+        lparam: LPARAM,
     ) -> Result<BOOL> {
-        Ok(FALSE)
+        let eaten = catch_unwind(AssertUnwindSafe(|| {
+            let sc = extract_scancode(lparam);
+            let vk = wparam.0 as u16;
+            self.state.borrow().engine.will_handle_key_up(sc, vk)
+        }))
+        .unwrap_or(false);
+        Ok(if eaten { TRUE } else { FALSE })
     }
 
     fn OnKeyUp(
@@ -264,7 +308,16 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
         let eaten = catch_unwind(AssertUnwindSafe(|| {
             let sc = extract_scancode(lparam);
             let vk = wparam.0 as u16;
-            let action = self.state.borrow_mut().engine.on_key_up(sc, vk);
+            let (mode_before, action, mode_after) = {
+                let mut st = self.state.borrow_mut();
+                let before = st.engine.mode();
+                let act = st.engine.on_key_up(sc, vk);
+                let after = st.engine.mode();
+                (before, act, after)
+            };
+            if mode_before != mode_after {
+                self.notify_langbar();
+            }
             let has_active_comp = self.composition.borrow().0.is_some();
             if action.consumed && (!action.committed.is_empty() || has_active_comp) {
                 if let Ok(ctx) = pic.ok() {

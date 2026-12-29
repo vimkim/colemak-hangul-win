@@ -1,44 +1,110 @@
-# Colemak KRW
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/hero-light.svg">
+    <img src="./assets/readme/hero-light.svg" width="100%" alt="Colemak KRW — Native Windows TSF IME in Rust for Colemak and Colemakp with Korean Dubeolsik">
+  </picture>
+</p>
 
-A native Windows TSF (Text Services Framework) IME written in Rust providing Colemak-family English layouts alongside Korean Dubeolsik input and native `Right Alt` / Hangul-key switching.
+<p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
 
-## Layout Profiles
+Colemak KRW is a native Windows TSF (Text Services Framework) IME written in Rust. It pairs Colemak or Colemakp English layouts with KS X 5002 Korean Dubeolsik input and `Right Alt` / Hangul-key switching, shipping four immutable DLL variants so users install only what they want with no settings UI or cross-process state sync.
 
-- **`colemak`** — Colemak for Korean Windows Users
-- **`colemakp`** — Colemak for Korean Windows Programmers (vendored SSOT at [`spec/colemakp.json`](./spec/colemakp.json), synced from [vimkim/colemakp](https://github.com/vimkim/colemakp) v1.0.0)
+## How it works
 
-## Workspace Structure
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/how-it-works-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/how-it-works-light.svg">
+    <img src="./assets/readme/how-it-works-light.svg" width="100%" alt="Architecture dataflow from spec/colemakp.json through colemak-krw-core and colemak-krw-tsf into four immutable Windows TSF DLL variants">
+  </picture>
+</p>
 
-```text
-spec/
-  colemakp.json          # Vendored ANSI-104 SSOT (47 keys)
-crates/
-  colemak-krw-core/      # Pure Rust SSOT keymaps, Dubeolsik automata, InputEngine
-  colemak-krw-tsf/       # Windows TSF COM cdylib (colemak_krw_tsf.dll)
-  colemak-krw-cli/       # Terminal keymap inspector and typing simulator
-```
+`colemak-krw-core` generates all 47 ANSI-104 key mappings at build time from the vendored [`spec/colemakp.json`](./spec/colemakp.json) SSOT and runs the Dubeolsik composition automata and `Right Alt` tap/chord logic. `colemak-krw-tsf` wraps that engine as a shared COM `rlib` implementing `ITfTextInputProcessorEx`, `ITfKeyEventSink` (including `OnTestKeyUp` handling for standalone `Right Alt` taps), `ITfEditSession`, and a taskbar `A`/`가` `ITfLangBarItemButton`. Each crate under `crates/variants/` invokes `export_tsf_variant!` to produce an independent DLL with its own CLSID and profile GUID.
 
-## Build, Test, and CLI Usage
+## Variants
+
+Install a single DLL for zero clutter, or install multiple variants side by side and switch with `Win+Space`.
+
+| Crate | DLL | Windows display name | English layout | `CapsLock` |
+| --- | --- | --- | --- | --- |
+| `colemakp-capslock-unmapped` | `colemakp_capslock_unmapped.dll` | `Colemakp KRW` | `colemakp` | Passed through untouched |
+| `colemak-capslock-unmapped` | `colemak_capslock_unmapped.dll` | `Colemak KRW` | `colemak` | Passed through untouched |
+| `colemakp-capslock-to-backspace` | `colemakp_capslock_to_backspace.dll` | `Colemakp KRW (Caps->Bksp)` | `colemakp` | Backspace (`Shift+CapsLock` toggles Caps) |
+| `colemak-capslock-to-backspace` | `colemak_capslock_to_backspace.dll` | `Colemak KRW (Caps->Bksp)` | `colemak` | Backspace (`Shift+CapsLock` toggles Caps) |
+
+## Quickstart
+
+Build all four DLLs, run unit tests, and simulate typing in the terminal:
 
 ```sh
 cargo test --workspace
 cargo build --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-
-cargo run -p colemak-krw-cli -- keymap --profile colemakp
 cargo run -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
 ```
 
-## Manual TSF DLL Registration (Optional)
+Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace variants, or inspect any keymap with `keymap --profile <qwerty|colemak|colemakp>`.
 
-The workspace build produces `target/debug/colemak_krw_tsf.dll` (or `target/release/colemak_krw_tsf.dll`). Automated builds never touch the Windows Registry. To test registration manually from an elevated prompt:
+## Proof
 
-```sh
-regsvr32 target\release\colemak_krw_tsf.dll
-# To unregister:
-regsvr32 /u target\release\colemak_krw_tsf.dll
+Verified workspace test, typing simulation, and PE export output on Windows (`rustc 1.85.1`):
+
+```text
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
+KeyK               mode=Hangul  committed="" composing=Some('하')
+KeyS               mode=Hangul  committed="" composing=Some('한')
+KeyR               mode=Hangul  committed="한" composing=Some('ㄱ')
+KeyM               mode=Hangul  committed="" composing=Some('그')
+KeyF               mode=Hangul  committed="" composing=Some('글')
+AltRight           mode=English committed="글" composing=None
+Digit1             mode=English committed="!" composing=None
+BracketLeft        mode=English committed="{" composing=None
+KeyE               mode=English committed="f" composing=None
+KeyK               mode=English committed="e" composing=None
+Final output: 한글!{fe
+
+OK: colemak_capslock_unmapped.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
+OK: colemakp_capslock_unmapped.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
+OK: colemak_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
+OK: colemakp_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
 ```
 
-## Background & Design Survey
+## Manual registration
 
-- [Windows에서 커스텀 영문 자판(Colemak / Colemakp)과 한글 두벌식 병행 서베이](https://github.com/vimkim/my-docs/blob/main/workflow-tools/2026-12-29-windows-colemak-korean-ime-survey.md)
+Automated builds never modify the Windows Registry. To register a single variant manually from an elevated prompt after `cargo build --workspace --release`:
+
+```sh
+regsvr32 target\release\colemakp_capslock_unmapped.dll
+# To unregister:
+regsvr32 /u target\release\colemakp_capslock_unmapped.dll
+```
+
+Replace the DLL filename with any variant from the table above. When multiple variants are registered, switch between them using Windows `Win+Space`.
+
+## Development and license
+
+```text
+spec/
+  colemakp.json                          # Vendored SSOT v1.0.0 (47 keys)
+crates/
+  colemak-krw-core/                      # Zero-runtime-dep keymaps, Dubeolsik automata, InputEngine
+  colemak-krw-tsf/                       # Shared TSF COM rlib + A/가 Language Bar + export macro
+  colemak-krw-cli/                       # Terminal keymap inspector and typing simulator
+  variants/
+    colemakp-capslock-unmapped/          # Primary target -> colemakp_capslock_unmapped.dll
+    colemak-capslock-unmapped/           # -> colemak_capslock_unmapped.dll
+    colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
+    colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
+assets/readme/                           # Light/dark Pure SVGs and diagram source
+```
+
+Run lint checks before committing:
+
+```sh
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+- Layout specification SSOT: [vimkim/colemakp](https://github.com/vimkim/colemakp)
+- Architecture and Windows IME survey: [Windows에서 커스텀 영문 자판(Colemak / Colemakp)과 한글 두벌식 병행 서베이](https://github.com/vimkim/my-docs/blob/main/workflow-tools/2026-12-29-windows-colemak-korean-ime-survey.md)

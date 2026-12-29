@@ -54,6 +54,7 @@ fn cmd_keymap(args: &[String]) -> ExitCode {
 fn cmd_simulate(args: &[String]) -> ExitCode {
     let mut profile = Profile::Colemakp;
     let mut mode = InputMode::English;
+    let mut capslock_as_backspace = false;
     let mut tokens: Vec<String> = Vec::new();
 
     let mut i = 0;
@@ -83,6 +84,10 @@ fn cmd_simulate(args: &[String]) -> ExitCode {
                 mode = m;
                 i += 2;
             }
+            "--capslock-to-backspace" => {
+                capslock_as_backspace = true;
+                i += 1;
+            }
             other => {
                 for part in other.split(',').filter(|s| !s.is_empty()) {
                     tokens.push(part.to_string());
@@ -94,7 +99,7 @@ fn cmd_simulate(args: &[String]) -> ExitCode {
 
     let mut engine = InputEngine::new(EngineConfig {
         profile,
-        capslock_as_backspace: true,
+        capslock_as_backspace,
     });
     engine.set_mode(mode);
 

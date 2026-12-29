@@ -1,0 +1,12 @@
+[package]
+name = "colemak-capslock-unmapped"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+colemak-krw-core = { path = "../../colemak-krw-core" }
+colemak-krw-tsf = { path = "../../colemak-krw-tsf" }
+windows-core.workspace = true
