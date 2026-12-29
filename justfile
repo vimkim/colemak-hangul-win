@@ -20,6 +20,16 @@ uninstall:
 uninstall-all:
     pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -All
 
+# Remove all other Windows input methods and keep only Colemak KRW
+[group('install')]
+fix-ime:
+    pwsh -NoLogo -NoProfile -File scripts/fix-ime.ps1
+
+# Install fix-ime helper script to ~/.local/bin and User PATH
+[group('install')]
+install-fix-ime:
+    pwsh -NoLogo -NoProfile -File scripts/fix-ime.ps1 -InstallToPath
+
 # Install colemakp_capslock_unmapped.dll (Colemakp KRW)
 [group('install')]
 install-colemakp_capslock_unmapped:
