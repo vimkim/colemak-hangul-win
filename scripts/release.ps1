@@ -1,0 +1,197 @@
+[CmdletBinding()]
+param(
+    [string]$Version,
+    [switch]$Local,
+    [switch]$DryRun,
+    [switch]$AllowDirty,
+    [switch]$SkipChecks,
+    [switch]$Draft,
+    [switch]$Help
+)
+
+$ErrorActionPreference = "Stop"
+
+if ($Help) {
+    @"
+Usage: release.ps1 [options]
+
+Publish a Colemak KRW GitHub Release (hybrid CI-first + local fallback).
+
+Options:
+  -Version <semver>   Release version (e.g. 0.1.0 or v0.1.0). Defaults to Cargo.toml.
+  -Local              Build locally and upload release assets directly via gh CLI.
+  -DryRun             Preview version, tag, mode, and assets without mutating Git or GitHub.
+  -AllowDirty         Allow running with uncommitted working tree changes.
+  -SkipChecks         Skip cargo test and cargo clippy before tagging/releasing.
+  -Draft              Create the GitHub Release as a draft (-Local mode only).
+  -Help               Show this help message and exit.
+"@ | Write-Host
+    exit 0
+}
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
+    $cargoPath = Join-Path $repoRoot "Cargo.toml"
+    $cargoText = Get-Content -LiteralPath $cargoPath -Raw
+    if ($cargoText -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
+        throw "Could not read [workspace.package].version from $cargoPath"
+    }
+    $cargoVersion = $Matches[1]
+    $ver = if ($Version) { $Version -replace '^v', '' } else { $cargoVersion }
+    if ($ver -notmatch '^\d+\.\d+\.\d+([+-][0-9A-Za-z.-]+)?$') {
+        throw "Invalid semver version: '$ver'"
+    }
+    $tag = "v$ver"
+    $zipName = "colemak-krw-$tag-x86_64-pc-windows-msvc.zip"
+    $binaries = @(
+        "colemakp_capslock_unmapped.dll",
+        "colemak_capslock_unmapped.dll",
+        "colemakp_capslock_to_backspace.dll",
+        "colemak_capslock_to_backspace.dll",
+        "colemak-krw-cli.exe"
+    )
+    $stageDir = Join-Path $repoRoot "target\release-stage\$tag"
+    $mode = if ($Local) { "local-gh" } else { "ci-tag" }
+
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw "git is required but was not found on PATH."
+    }
+    $hasGh = [bool](Get-Command gh -ErrorAction SilentlyContinue)
+    if ($Local -and -not $DryRun -and -not $hasGh) {
+        throw "gh CLI is required for -Local mode but was not found on PATH."
+    }
+
+    $dirtyLines = @(& git status --porcelain)
+    if ($LASTEXITCODE -ne 0) {
+        throw "git status failed with exit code $LASTEXITCODE"
+    }
+    $isDirty = $dirtyLines.Count -gt 0
+    if ($isDirty -and -not $AllowDirty -and -not $DryRun) {
+        throw "Working tree has uncommitted changes. Commit/stash first or pass -AllowDirty."
+    }
+
+    $headSha = (& git rev-parse --short HEAD).Trim()
+    $remoteUrl = (& git remote get-url origin).Trim()
+    $repoSlug = if ($remoteUrl -match 'github\.com[:/](.+?)(?:\.git)?$') { $Matches[1] } else { "vimkim/colemak-krw" }
+
+    $localTagExists = (& git tag --list $tag) -ne $null -and (@(& git tag --list $tag) | Where-Object { $_ -eq $tag }).Count -gt 0
+    $remoteTagOutput = & git ls-remote --tags origin "refs/tags/$tag" 2>$null
+    $remoteTagExists = ($LASTEXITCODE -eq 0) -and (-not [string]::IsNullOrWhiteSpace(($remoteTagOutput -join "")))
+
+    if (-not $Local -and -not $DryRun) {
+        if ($localTagExists) { throw "Tag '$tag' already exists locally." }
+        if ($remoteTagExists) { throw "Tag '$tag' already exists on origin." }
+    }
+
+    if ($DryRun) {
+        Write-Host "=== Release DryRun ==="
+        Write-Host "Mode        : $mode"
+        Write-Host "Repository  : $repoSlug"
+        Write-Host "Version     : $ver (Cargo.toml: $cargoVersion)"
+        Write-Host "Tag         : $tag (local exists: $localTagExists, remote exists: $remoteTagExists)"
+        Write-Host "HEAD        : $headSha (dirty: $isDirty)"
+        Write-Host "gh on PATH  : $hasGh"
+        if ($Local) {
+            Write-Host "Stage dir   : $stageDir"
+            Write-Host "Assets (7)  :"
+            foreach ($b in $binaries) { Write-Host "  - $b" }
+            Write-Host "  - $zipName"
+            Write-Host "  - SHA256SUMS.txt"
+            Write-Host "Commands    :"
+            if (-not $SkipChecks) {
+                Write-Host "  cargo test --workspace"
+                Write-Host "  cargo clippy --workspace --all-targets -- -D warnings"
+            }
+            Write-Host "  cargo build --workspace --release"
+            Write-Host "  gh release create/upload $tag <7 assets> --title `"Colemak KRW $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
+        } else {
+            Write-Host "Commands    :"
+            if (-not $SkipChecks) {
+                Write-Host "  cargo test --workspace"
+                Write-Host "  cargo clippy --workspace --all-targets -- -D warnings"
+            }
+            Write-Host "  git tag -a $tag -m `"Release $tag`""
+            Write-Host "  git push origin $tag"
+            Write-Host "Actions URL : https://github.com/$repoSlug/actions/workflows/release.yml"
+        }
+        exit 0
+    }
+
+    if (-not $SkipChecks) {
+        & cargo test --workspace
+        if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
+        & cargo clippy --workspace --all-targets -- -D warnings
+        if ($LASTEXITCODE -ne 0) { throw "cargo clippy failed with exit code $LASTEXITCODE" }
+    }
+
+    if (-not $Local) {
+        & git tag -a $tag -m "Release $tag"
+        if ($LASTEXITCODE -ne 0) { throw "git tag failed with exit code $LASTEXITCODE" }
+        & git push origin $tag
+        if ($LASTEXITCODE -ne 0) { throw "git push origin $tag failed with exit code $LASTEXITCODE" }
+        Write-Host "Pushed tag $tag to origin."
+        Write-Host "Track release build: https://github.com/$repoSlug/actions/workflows/release.yml"
+        exit 0
+    }
+
+    & cargo build --workspace --release
+    if ($LASTEXITCODE -ne 0) { throw "cargo build --workspace --release failed with exit code $LASTEXITCODE" }
+
+    if (Test-Path -LiteralPath $stageDir) {
+        Remove-Item -LiteralPath $stageDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+    $bundleDir = Join-Path $stageDir "bundle"
+    New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "scripts") | Out-Null
+
+    foreach ($bin in $binaries) {
+        $src = Join-Path $repoRoot "target\release\$bin"
+        if (-not (Test-Path -LiteralPath $src)) {
+            throw "Built artifact not found: $src"
+        }
+        Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir $bin) -Force
+        Copy-Item -LiteralPath $src -Destination (Join-Path $bundleDir $bin) -Force
+    }
+    foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\$s") -Destination (Join-Path $bundleDir "scripts\$s") -Force
+    }
+    foreach ($doc in @("README.md", "README.ko.md")) {
+        Copy-Item -LiteralPath (Join-Path $repoRoot $doc) -Destination (Join-Path $bundleDir $doc) -Force
+    }
+
+    $zipPath = Join-Path $stageDir $zipName
+    Compress-Archive -Path (Join-Path $bundleDir "*") -DestinationPath $zipPath -Force
+    Remove-Item -LiteralPath $bundleDir -Recurse -Force
+
+    $hashFiles = $binaries + @($zipName)
+    $lines = foreach ($name in $hashFiles) {
+        $h = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $stageDir $name)).Hash.ToLowerInvariant()
+        "$h  $name"
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $sumsPath = Join-Path $stageDir "SHA256SUMS.txt"
+    [System.IO.File]::WriteAllText($sumsPath, (($lines -join "`n") + "`n"), $utf8NoBom)
+
+    if (-not $localTagExists) {
+        & git tag -a $tag -m "Release $tag"
+        if ($LASTEXITCODE -ne 0) { throw "git tag failed with exit code $LASTEXITCODE" }
+    }
+
+    $assetPaths = Get-ChildItem -LiteralPath $stageDir -File | ForEach-Object { $_.FullName }
+    & gh release view $tag *> $null
+    if ($LASTEXITCODE -eq 0) {
+        & gh release upload $tag @assetPaths --clobber
+        if ($LASTEXITCODE -ne 0) { throw "gh release upload failed with exit code $LASTEXITCODE" }
+        Write-Host "Updated release $tag with $($assetPaths.Count) assets."
+    } else {
+        $fullSha = (& git rev-parse HEAD).Trim()
+        $ghArgs = @("release", "create", $tag) + $assetPaths + @("--target", $fullSha, "--title", "Colemak KRW $tag", "--generate-notes")
+        if ($Draft) { $ghArgs += "--draft" }
+        & gh @ghArgs
+        if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
+        Write-Host "Created release $tag with $($assetPaths.Count) assets."
+    }
+} finally {
+    Pop-Location
+}

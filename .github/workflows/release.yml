@@ -1,0 +1,230 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build/upload (defaults to v<Cargo.toml version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve tag and check version SSOT
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $cargo = Get-Content -LiteralPath "Cargo.toml" -Raw
+          if ($cargo -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') {
+              throw "Could not read [workspace.package].version from Cargo.toml"
+          }
+          $cargoVersion = $Matches[1]
+
+          if ("${{ github.event_name }}" -eq "push") {
+              $tag = "${{ github.ref_name }}"
+              $tagVersion = $tag -replace '^v', ''
+              if ($tagVersion -ne $cargoVersion) {
+                  throw "Tag version ($tag) does not match Cargo.toml [workspace.package].version ($cargoVersion)"
+              }
+          } elseif ($env:INPUT_TAG) {
+              $tag = $env:INPUT_TAG
+          } else {
+              $tag = "v$cargoVersion"
+          }
+
+          Write-Host "Resolved release tag: $tag (Cargo.toml version: $cargoVersion)"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          $skip = "false"
+          if ("${{ github.event_name }}" -eq "push") {
+              $assetCountRaw = & gh release view $tag --json assets --jq '.assets | length' 2>$null
+              if ($LASTEXITCODE -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 6)) {
+                  Write-Host "Release $tag already has $assetCountRaw assets; skipping duplicate CI build for push trigger."
+                  $skip = "true"
+              }
+          }
+          "skip=$skip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Install Rust stable toolchain
+        if: steps.meta.outputs.skip != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        if: steps.meta.outputs.skip != 'true'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test, lint, and build release artifacts
+        if: steps.meta.outputs.skip != 'true'
+        run: |
+          cargo test --workspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --workspace --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --workspace --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify DLL PE exports
+        if: steps.meta.outputs.skip != 'true'
+        run: |
+          $script = @'
+          import pathlib, struct, sys
+
+          REQUIRED = {
+              "DllCanUnloadNow",
+              "DllGetClassObject",
+              "DllMain",
+              "DllRegisterServer",
+              "DllUnregisterServer",
+          }
+
+          def rva_to_off(data, rva, sections):
+              for va, vsize, raw_ptr, raw_size in sections:
+                  span = max(vsize, raw_size)
+                  if va <= rva < va + span:
+                      return raw_ptr + (rva - va)
+              raise ValueError(f"RVA 0x{rva:x} not in any section")
+
+          def get_exports(path):
+              data = pathlib.Path(path).read_bytes()
+              pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+              if data[pe_off:pe_off+4] != b"PE\x00\x00":
+                  raise ValueError(f"{path}: invalid PE signature")
+              coff_off = pe_off + 4
+              num_sections = struct.unpack_from("<H", data, coff_off + 2)[0]
+              opt_size = struct.unpack_from("<H", data, coff_off + 16)[0]
+              opt_off = coff_off + 20
+              magic = struct.unpack_from("<H", data, opt_off)[0]
+              if magic == 0x20B:  # PE32+
+                  export_dir_off = opt_off + 112
+              elif magic == 0x10B:  # PE32
+                  export_dir_off = opt_off + 96
+              else:
+                  raise ValueError(f"{path}: unknown optional header magic 0x{magic:x}")
+              export_rva, export_size = struct.unpack_from("<II", data, export_dir_off)
+              if export_rva == 0 or export_size == 0:
+                  return set()
+              sec_off = opt_off + opt_size
+              sections = []
+              for i in range(num_sections):
+                  s = sec_off + i * 40
+                  vsize, va, raw_size, raw_ptr = struct.unpack_from("<IIII", data, s + 8)
+                  sections.append((va, vsize, raw_ptr, raw_size))
+              exp_off = rva_to_off(data, export_rva, sections)
+              num_names = struct.unpack_from("<I", data, exp_off + 24)[0]
+              names_rva = struct.unpack_from("<I", data, exp_off + 32)[0]
+              names_off = rva_to_off(data, names_rva, sections)
+              names = set()
+              for i in range(num_names):
+                  nrva = struct.unpack_from("<I", data, names_off + i * 4)[0]
+                  noff = rva_to_off(data, nrva, sections)
+                  end = data.index(b"\x00", noff)
+                  names.add(data[noff:end].decode("ascii"))
+              return names
+
+          dlls = [
+              "target/release/colemakp_capslock_unmapped.dll",
+              "target/release/colemak_capslock_unmapped.dll",
+              "target/release/colemakp_capslock_to_backspace.dll",
+              "target/release/colemak_capslock_to_backspace.dll",
+          ]
+          failed = False
+          for dll in dlls:
+              exports = get_exports(dll)
+              missing = sorted(REQUIRED - exports)
+              if missing:
+                  print(f"FAIL: {dll} missing exports: {missing}", file=sys.stderr)
+                  failed = True
+              else:
+                  print(f"OK: {dll} exports {sorted(REQUIRED & exports)}")
+          sys.exit(1 if failed else 0)
+          '@
+          $script | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage release assets and checksums
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $tag = $env:TAG
+          $dist = "dist"
+          if (Test-Path -LiteralPath $dist) {
+              Remove-Item -LiteralPath $dist -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+          $bundleDir = Join-Path $dist "bundle"
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "scripts") | Out-Null
+
+          $dlls = @(
+              "colemakp_capslock_unmapped.dll",
+              "colemak_capslock_unmapped.dll",
+              "colemakp_capslock_to_backspace.dll",
+              "colemak_capslock_to_backspace.dll"
+          )
+          $binaries = $dlls + @("colemak-krw-cli.exe")
+          foreach ($bin in $binaries) {
+              $src = Join-Path "target\release" $bin
+              if (-not (Test-Path -LiteralPath $src)) {
+                  throw "Missing built artifact: $src"
+              }
+              Copy-Item -LiteralPath $src -Destination (Join-Path $dist $bin) -Force
+              Copy-Item -LiteralPath $src -Destination (Join-Path $bundleDir $bin) -Force
+          }
+
+          foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
+              Copy-Item -LiteralPath (Join-Path "scripts" $s) -Destination (Join-Path $bundleDir "scripts\$s") -Force
+          }
+          foreach ($doc in @("README.md", "README.ko.md")) {
+              Copy-Item -LiteralPath $doc -Destination (Join-Path $bundleDir $doc) -Force
+          }
+
+          $zipName = "colemak-krw-$tag-x86_64-pc-windows-msvc.zip"
+          $zipPath = Join-Path $dist $zipName
+          Compress-Archive -Path (Join-Path $bundleDir "*") -DestinationPath $zipPath -Force
+          Remove-Item -LiteralPath $bundleDir -Recurse -Force
+
+          $hashFiles = $binaries + @($zipName)
+          $lines = foreach ($name in $hashFiles) {
+              $h = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dist $name)).Hash.ToLowerInvariant()
+              "$h  $name"
+          }
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path $dist).Path "SHA256SUMS.txt"), (($lines -join "`n") + "`n"), $utf8NoBom)
+
+          Get-ChildItem -LiteralPath $dist | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $tag = $env:TAG
+          $assets = Get-ChildItem -LiteralPath "dist" -File | ForEach-Object { $_.FullName }
+          & gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+              & gh release upload $tag @assets --clobber
+          } else {
+              & gh release create $tag @assets --title "Colemak KRW $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

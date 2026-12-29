@@ -5,10 +5,35 @@ set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
 default:
     @just --list
 
-# Install the primary variant (colemakp-capslock-unmapped)
+# Install the primary variant (colemakp-capslock-unmapped) from local build
 [group('install')]
 install:
     pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-unmapped
+
+# Download and install the primary variant from GitHub Releases (no build)
+[group('install')]
+install-remote-bin *args:
+    pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemakp-capslock-unmapped {{args}}
+
+# Download and install colemakp_capslock_unmapped.dll from GitHub Releases
+[group('install')]
+install-remote-colemakp_capslock_unmapped *args:
+    pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemakp-capslock-unmapped {{args}}
+
+# Download and install colemak_capslock_unmapped.dll from GitHub Releases
+[group('install')]
+install-remote-colemak_capslock_unmapped *args:
+    pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemak-capslock-unmapped {{args}}
+
+# Download and install colemakp_capslock_to_backspace.dll from GitHub Releases
+[group('install')]
+install-remote-colemakp_capslock_to_backspace *args:
+    pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemakp-capslock-to-backspace {{args}}
+
+# Download and install colemak_capslock_to_backspace.dll from GitHub Releases
+[group('install')]
+install-remote-colemak_capslock_to_backspace *args:
+    pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemak-capslock-to-backspace {{args}}
 
 # Uninstall the primary variant (colemakp-capslock-unmapped)
 [group('install')]
@@ -115,3 +140,18 @@ keymap:
 [group('dev')]
 clean:
     cargo clean
+
+# Validate, tag vX.Y.Z, and push to trigger GitHub Actions release
+[group('release')]
+gh-release *args:
+    pwsh -NoLogo -NoProfile -File scripts/release.ps1 {{args}}
+
+# Build locally and publish GitHub Release directly via gh CLI
+[group('release')]
+gh-release-local *args:
+    pwsh -NoLogo -NoProfile -File scripts/release.ps1 -Local {{args}}
+
+# Preview next GitHub Release version, tag, and assets without pushing
+[group('release')]
+gh-release-dry-run *args:
+    pwsh -NoLogo -NoProfile -File scripts/release.ps1 -DryRun {{args}}

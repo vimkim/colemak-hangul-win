@@ -217,13 +217,12 @@ impl ITfTextInputProcessor_Impl for ColemakKrwTextService_Impl {
         self.composition.borrow_mut().0 = None;
         let langbar_opt = self.langbar.borrow_mut().take();
         if let Some(mgr) = mgr_opt {
-            if let Some(btn) = langbar_opt {
-                if let Ok(langbar_mgr) = mgr.cast::<ITfLangBarItemMgr>() {
-                    if let Ok(item) = btn.to_interface::<ITfLangBarItemButton>().cast::<ITfLangBarItem>() {
-                        unsafe {
-                            let _ = langbar_mgr.RemoveItem(&item);
-                        }
-                    }
+            if let Some(btn) = langbar_opt
+                && let Ok(langbar_mgr) = mgr.cast::<ITfLangBarItemMgr>()
+                && let Ok(item) = btn.to_interface::<ITfLangBarItemButton>().cast::<ITfLangBarItem>()
+            {
+                unsafe {
+                    let _ = langbar_mgr.RemoveItem(&item);
                 }
             }
             if let Ok(keystroke_mgr) = mgr.cast::<ITfKeystrokeMgr>() {
@@ -293,10 +292,10 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
                 self.notify_langbar();
             }
 
-            if !action.committed.is_empty() || action.composing != comp_before {
-                if let Ok(ctx) = pic.ok() {
-                    let _ = self.request_edit_session(ctx, action.committed, action.composing);
-                }
+            if (!action.committed.is_empty() || action.composing != comp_before)
+                && let Ok(ctx) = pic.ok()
+            {
+                let _ = self.request_edit_session(ctx, action.committed, action.composing);
             }
             if action.pass_backspace {
                 send_backspace();
@@ -342,10 +341,11 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
                 self.notify_langbar();
             }
             let has_active_comp = self.composition.borrow().0.is_some();
-            if action.consumed && (!action.committed.is_empty() || has_active_comp) {
-                if let Ok(ctx) = pic.ok() {
-                    let _ = self.request_edit_session(ctx, action.committed, action.composing);
-                }
+            if action.consumed
+                && (!action.committed.is_empty() || has_active_comp)
+                && let Ok(ctx) = pic.ok()
+            {
+                let _ = self.request_edit_session(ctx, action.committed, action.composing);
             }
             action.consumed
         }))

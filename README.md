@@ -75,15 +75,29 @@ OK: colemakp_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassO
 
 ## Manual registration
 
-Automated builds never modify the Windows Registry. Use `just` (which self-elevates only the copy to `C:\Program Files\ColemakKRW` and `regsvr32`, keeping existing IMEs such as Nalgaeset intact):
+Automated builds never modify the Windows Registry. To install a prebuilt DLL from GitHub Releases without Rust, Git, or `just` (verifies SHA-256 and clears Mark-of-the-Web before `regsvr32`):
+
+```powershell
+irm https://raw.githubusercontent.com/vimkim/colemak-krw/main/scripts/install-release.ps1 | iex
+```
+
+To pick a different variant or tag with the one-liner, set environment variables first:
+
+```powershell
+$env:COLEMAK_KRW_VARIANT = "colemak-capslock-to-backspace"
+irm https://raw.githubusercontent.com/vimkim/colemak-krw/main/scripts/install-release.ps1 | iex
+```
+
+From a cloned repository, download and install without building locally using `just install-remote-bin` (or `just install-remote-<variant>`), or build and install locally with `just install`. Every install recipe self-elevates only the copy to `C:\Program Files\ColemakKRW` and `regsvr32`, keeping existing IMEs such as Nalgaeset intact:
 
 ```sh
+just install-remote-bin
 just install
 just uninstall
 just uninstall-all
 ```
 
-Per-variant recipes are also available in `just --choose` (for example `just install-colemakp_capslock_unmapped` or `just uninstall-colemak_capslock_to_backspace`). When multiple variants are registered, switch between them using Windows `Win+Space`.
+Per-variant recipes are also available in `just --choose` (for example `just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, or `just uninstall-colemak_capslock_to_backspace`). When multiple variants are registered, switch between them using Windows `Win+Space`.
 
 ## Development and license
 
@@ -99,13 +113,24 @@ crates/
     colemak-capslock-unmapped/           # -> colemak_capslock_unmapped.dll
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
+.github/workflows/
+  release.yml                            # Hybrid tag-triggered Windows release workflow
+scripts/
+  install.ps1                            # Local build-and-register helper
+  install-release.ps1                    # Zero-build GitHub Release installer (SHA-256 + Unblock-File)
+  release.ps1                            # Hybrid release helper (CI tag push or local gh upload)
+  uninstall.ps1                          # Unregister and remove variant DLL(s)
+  ime-prune.ps1                          # Prune other IMEs and flush ghost layouts
 assets/readme/                           # Light/dark Pure SVGs and diagram source
 ```
 
-Run lint checks before committing:
+Run lint checks before committing, or preview and cut a release:
 
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings
+just gh-release-dry-run
+just gh-release
+just gh-release-local
 ```
 
 - Layout specification SSOT: [vimkim/colemakp](https://github.com/vimkim/colemakp)

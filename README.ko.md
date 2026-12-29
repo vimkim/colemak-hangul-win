@@ -75,15 +75,29 @@ OK: colemakp_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassO
 
 ## 수동 등록 및 해제
 
-빌드 과정은 Windows 레지스트리를 건드리지 않습니다. `just` 레시피를 사용하면 `C:\Program Files\ColemakKRW` 복사 및 `regsvr32` 단계만 UAC로 권한을 요청하며, 기존 입력기(날개셋 등)는 그대로 유지됩니다.
+빌드 과정은 Windows 레지스트리를 건드리지 않습니다. Rust, Git, `just` 없이 GitHub Releases의 사전 빌드 DLL을 바로 설치하려면 PowerShell에서 아래 한 줄을 실행합니다(SHA-256 검증 및 `Unblock-File` 후 `regsvr32` 등록):
+
+```powershell
+irm https://raw.githubusercontent.com/vimkim/colemak-krw/main/scripts/install-release.ps1 | iex
+```
+
+다른 변형이나 특정 태그를 받으려면 환경 변수를 먼저 지정합니다.
+
+```powershell
+$env:COLEMAK_KRW_VARIANT = "colemak-capslock-to-backspace"
+irm https://raw.githubusercontent.com/vimkim/colemak-krw/main/scripts/install-release.ps1 | iex
+```
+
+저장소를 클론한 상태에서는 `just install-remote-bin`(또는 `just install-remote-<variant>`)으로 빌드 없이 설치하거나 `just install`로 로컬 빌드 후 설치합니다. 모든 설치 레시피는 `C:\Program Files\ColemakKRW` 복사 및 `regsvr32` 단계만 UAC로 권한을 요청하며, 기존 입력기(날개셋 등)는 그대로 유지됩니다.
 
 ```sh
+just install-remote-bin
 just install
 just uninstall
 just uninstall-all
 ```
 
-개별 변형 레시피(`just install-colemakp_capslock_unmapped`, `just uninstall-colemak_capslock_to_backspace` 등)도 `just --choose`에서 바로 선택할 수 있습니다. 여러 변형을 동시에 설치하면 Windows의 `Win+Space`로 전환합니다.
+개별 변형 레시피(`just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, `just uninstall-colemak_capslock_to_backspace` 등)도 `just --choose`에서 바로 선택할 수 있습니다. 여러 변형을 동시에 설치하면 Windows의 `Win+Space`로 전환합니다.
 
 ## 개발 및 라이선스
 
@@ -99,13 +113,24 @@ crates/
     colemak-capslock-unmapped/           # -> colemak_capslock_unmapped.dll
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
+.github/workflows/
+  release.yml                            # Hybrid tag-triggered Windows release workflow
+scripts/
+  install.ps1                            # Local build-and-register helper
+  install-release.ps1                    # Zero-build GitHub Release installer (SHA-256 + Unblock-File)
+  release.ps1                            # Hybrid release helper (CI tag push or local gh upload)
+  uninstall.ps1                          # Unregister and remove variant DLL(s)
+  ime-prune.ps1                          # Prune other IMEs and flush ghost layouts
 assets/readme/                           # Light/dark Pure SVGs and diagram source
 ```
 
-커밋 전 린트를 실행합니다.
+커밋 전 린트를 실행하거나 릴리스를 미리보기·배포합니다.
 
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings
+just gh-release-dry-run
+just gh-release
+just gh-release-local
 ```
 
 - 배열 명세 SSOT: [vimkim/colemakp](https://github.com/vimkim/colemakp)
