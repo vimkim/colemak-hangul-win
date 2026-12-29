@@ -265,12 +265,13 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
         let eaten = catch_unwind(AssertUnwindSafe(|| {
             let sc = extract_scancode(lparam);
             let vk = wparam.0 as u16;
+            let is_repeat = ((lparam.0 >> 30) & 1) != 0;
             let mods = read_modifiers();
             let (mode_before, comp_before, action, mode_after) = {
                 let mut st = self.state.borrow_mut();
                 let before = st.engine.mode();
                 let comp = st.engine.composing();
-                let act = st.engine.on_key_down(sc, vk, mods);
+                let act = st.engine.on_key_down_with_repeat(sc, vk, mods, is_repeat);
                 let after = st.engine.mode();
                 (before, comp, act, after)
             };

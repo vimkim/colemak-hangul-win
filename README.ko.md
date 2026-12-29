@@ -51,7 +51,7 @@ cargo run -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK 
 Windows(`rustc 1.85.1`)에서 실제 검증한 테스트, 시뮬레이션, PE export 결과입니다.
 
 ```text
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
 KeyK               mode=Hangul  committed="" composing=Some('하')

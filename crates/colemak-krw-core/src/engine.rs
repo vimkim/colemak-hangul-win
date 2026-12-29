@@ -10,6 +10,7 @@ pub const SC_BACKSPACE: u16 = 0x0e;
 pub const SC_LSHIFT: u16 = 0x2a;
 pub const SC_RSHIFT: u16 = 0x36;
 pub const SC_CAPSLOCK: u16 = 0x3a;
+pub const SC_HANGUL: u16 = 0x72;
 pub const SC_RALT: u16 = 0xe038;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +67,6 @@ pub struct InputEngine {
     config: EngineConfig,
     mode: InputMode,
     hangul: HangulComposer,
-    ralt_down: bool,
 }
 
 impl InputEngine {
@@ -75,7 +75,6 @@ impl InputEngine {
             config,
             mode: InputMode::English,
             hangul: HangulComposer::new(),
-            ralt_down: false,
         }
     }
 
@@ -117,11 +116,14 @@ impl InputEngine {
 
     pub fn reset(&mut self) {
         self.hangul.reset();
-        self.ralt_down = false;
     }
 
     fn is_right_alt(scancode: u16, vk: u16) -> bool {
         scancode == SC_RALT || vk == VK_RMENU
+    }
+
+    fn is_hangul_key(scancode: u16, vk: u16) -> bool {
+        vk == VK_HANGUL || scancode == SC_HANGUL || scancode == 0xe072
     }
 
     fn is_shift_key(scancode: u16, vk: u16) -> bool {
@@ -130,7 +132,7 @@ impl InputEngine {
 
     /// Read-only predicate for TSF `OnTestKeyDown` so state is never mutated twice.
     pub fn will_handle_key_down(&self, scancode: u16, vk: u16, mods: Modifiers) -> bool {
-        if vk == VK_HANGUL {
+        if Self::is_hangul_key(scancode, vk) {
             return true;
         }
         if Self::is_right_alt(scancode, vk) && !mods.ctrl && !mods.win {
@@ -151,38 +153,40 @@ impl InputEngine {
         keymap::mapping_by_scancode(scancode).is_some()
     }
 
-    /// Read-only predicate for TSF `OnTestKeyUp` so the `Right Alt` release (`WM_SYSKEYUP`)
-    /// is consumed and does not activate the host window's menu bar.
+    /// Stateless predicate for TSF `OnTestKeyUp` so `Right Alt` / Hangul key releases
+    /// are always consumed and never activate the host window's menu bar.
     pub fn will_handle_key_up(&self, scancode: u16, vk: u16) -> bool {
-        Self::is_right_alt(scancode, vk) && self.ralt_down
+        Self::is_right_alt(scancode, vk) || Self::is_hangul_key(scancode, vk)
     }
 
     pub fn on_key_down(&mut self, scancode: u16, vk: u16, mods: Modifiers) -> KeyAction {
-        if vk == VK_HANGUL {
-            let committed = self.toggle_mode().into_iter().collect();
-            return KeyAction {
-                committed,
-                composing: None,
-                consumed: true,
-                pass_backspace: false,
-            };
-        }
+        self.on_key_down_with_repeat(scancode, vk, mods, false)
+    }
 
-        if Self::is_right_alt(scancode, vk) && !mods.ctrl && !mods.win {
-            if !self.ralt_down {
-                self.ralt_down = true;
-                let committed = self.toggle_mode().into_iter().collect();
+    /// Processes a key-down using Windows hardware `lParam` bit 30 (`is_repeat`) to ignore
+    /// auto-repeat without maintaining sticky key-up state.
+    pub fn on_key_down_with_repeat(
+        &mut self,
+        scancode: u16,
+        vk: u16,
+        mods: Modifiers,
+        is_repeat: bool,
+    ) -> KeyAction {
+        if Self::is_hangul_key(scancode, vk)
+            || (Self::is_right_alt(scancode, vk) && !mods.ctrl && !mods.win)
+        {
+            if is_repeat {
                 return KeyAction {
-                    committed,
-                    composing: None,
+                    committed: String::new(),
+                    composing: self.hangul.composing(),
                     consumed: true,
                     pass_backspace: false,
                 };
             }
-            // Ignore auto-repeat while Right Alt is held down.
+            let committed = self.toggle_mode().into_iter().collect();
             return KeyAction {
-                committed: String::new(),
-                composing: self.hangul.composing(),
+                committed,
+                composing: None,
                 consumed: true,
                 pass_backspace: false,
             };
@@ -306,11 +310,10 @@ impl InputEngine {
         }
     }
 
-    /// Consumes the `Right Alt` key-up event corresponding to an instant key-down toggle
-    /// so the host window's menu bar is never activated.
+    /// Statelessly consumes `Right Alt` / Hangul key-up events so the host window's
+    /// menu bar is never activated and missed key-ups can never wedge toggling.
     pub fn on_key_up(&mut self, scancode: u16, vk: u16) -> KeyAction {
-        if Self::is_right_alt(scancode, vk) && self.ralt_down {
-            self.ralt_down = false;
+        if Self::is_right_alt(scancode, vk) || Self::is_hangul_key(scancode, vk) {
             return KeyAction {
                 committed: String::new(),
                 composing: self.hangul.composing(),
@@ -356,31 +359,37 @@ mod tests {
     }
 
     #[test]
-    fn right_alt_toggles_on_key_down_ignores_repeat_and_consumes_key_up() {
+    fn right_alt_toggles_statelessly_even_if_key_up_is_missed() {
         let mut engine = InputEngine::new(EngineConfig::default());
         assert_eq!(engine.mode(), InputMode::English);
 
-        // Windows sets VK_MENU (alt=true) during Right Alt key-down itself.
         let ralt_mods = Modifiers {
             alt: true,
             ..Modifiers::default()
         };
         assert!(engine.will_handle_key_down(SC_RALT, VK_RMENU, ralt_mods));
-        let down = engine.on_key_down(SC_RALT, VK_RMENU, ralt_mods);
-        assert!(down.consumed);
+
+        // First press toggles English -> Hangul (no key-up sent).
+        let down1 = engine.on_key_down_with_repeat(SC_RALT, VK_RMENU, ralt_mods, false);
+        assert!(down1.consumed);
         assert_eq!(engine.mode(), InputMode::Hangul);
 
-        // Auto-repeat while held must NOT toggle again.
-        let repeat = engine.on_key_down(SC_RALT, VK_RMENU, ralt_mods);
+        // Hardware auto-repeat (lParam bit 30 == 1) must NOT toggle.
+        let repeat = engine.on_key_down_with_repeat(SC_RALT, VK_RMENU, ralt_mods, true);
         assert!(repeat.consumed);
         assert_eq!(engine.mode(), InputMode::Hangul);
 
-        // Key-up must be handled and consumed to suppress menu-bar focus.
+        // Next non-repeat press toggles Hangul -> English even though previous key-up was missed.
+        let down2 = engine.on_key_down_with_repeat(SC_RALT, VK_RMENU, ralt_mods, false);
+        assert!(down2.consumed);
+        assert_eq!(engine.mode(), InputMode::English);
+
+        // Key-up for Right Alt and Hangul key (0x72 / 0x15) are consumed statelessly.
         assert!(engine.will_handle_key_up(SC_RALT, VK_RMENU));
-        let up = engine.on_key_up(SC_RALT, VK_RMENU);
-        assert!(up.consumed);
-        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
-        assert_eq!(engine.mode(), InputMode::Hangul);
+        assert!(engine.on_key_up(SC_RALT, VK_RMENU).consumed);
+        assert!(engine.will_handle_key_up(SC_HANGUL, VK_HANGUL));
+        assert!(engine.on_key_up(SC_HANGUL, VK_HANGUL).consumed);
+        assert!(!engine.will_handle_key_up(sc("KeyX"), 0));
 
         // Ctrl+Right Alt (AltGr-like chord) must NOT toggle.
         let ctrl_ralt = Modifiers {
@@ -392,8 +401,11 @@ mod tests {
 
         // Left Alt (scancode 0x38, VK_LMENU 0xA4) must pass through untouched.
         assert!(!engine.will_handle_key_down(0x38, 0xA4, ralt_mods));
-        let lalt = engine.on_key_down(0x38, 0xA4, ralt_mods);
-        assert!(!lalt.consumed);
+        assert!(!engine.on_key_down(0x38, 0xA4, ralt_mods).consumed);
+
+        // Hangul hardware scancode 0x72 / 0xe072 toggles cleanly.
+        assert!(engine.will_handle_key_down(SC_HANGUL, 0, Modifiers::default()));
+        assert!(engine.on_key_down_with_repeat(SC_HANGUL, 0, Modifiers::default(), false).consumed);
         assert_eq!(engine.mode(), InputMode::Hangul);
     }
 
@@ -438,17 +450,13 @@ mod tests {
     }
 
     #[test]
-    fn will_handle_key_up_matches_active_right_alt_only() {
-        let mut engine = InputEngine::new(EngineConfig::default());
-        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
-
-        engine.on_key_down(SC_RALT, VK_RMENU, Modifiers::default());
+    fn will_handle_key_up_is_stateless_for_toggle_keys() {
+        let engine = InputEngine::new(EngineConfig::default());
         assert!(engine.will_handle_key_up(SC_RALT, VK_RMENU));
+        assert!(engine.will_handle_key_up(0, VK_HANGUL));
+        assert!(engine.will_handle_key_up(SC_HANGUL, 0));
         assert!(!engine.will_handle_key_up(sc("KeyX"), 0));
-
-        let up = engine.on_key_up(SC_RALT, VK_RMENU);
-        assert!(up.consumed);
-        assert!(!engine.will_handle_key_up(SC_RALT, VK_RMENU));
+        assert!(!engine.will_handle_key_up(0x38, 0xA4));
     }
 
     #[test]

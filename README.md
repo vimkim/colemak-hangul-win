@@ -51,7 +51,7 @@ Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace 
 Verified workspace test, typing simulation, and PE export output on Windows (`rustc 1.85.1`):
 
 ```text
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
 KeyK               mode=Hangul  committed="" composing=Some('하')
