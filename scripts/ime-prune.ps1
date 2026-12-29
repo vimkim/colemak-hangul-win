@@ -43,7 +43,7 @@ $VariantMeta = [ordered]@{
 
 if ($Help) {
     @"
-Usage: fix-ime [options]
+Usage: ime-prune [options]
 
 Remove all other Windows input methods and keep only a single Colemak KRW TIP.
 Also detects and flushes "ghost" keyboard layouts that Windows sometimes adds.
@@ -56,7 +56,7 @@ Options:
   -DryRun                 Show planned changes without modifying Windows settings.
   -Force                  Force ghost-layout add-then-remove flush cycle even if clean.
   -NoPreserveUiLanguage   Do not set WinUILanguageOverride to current UICulture.
-  -InstallToPath          Install fix-ime.ps1/.cmd to ~\.local\bin and User PATH.
+  -InstallToPath          Install ime-prune.ps1/.cmd to ~\.local\bin and User PATH.
   -Help                   Show this help message and exit.
 "@ | Write-Host
     exit 0
@@ -436,19 +436,19 @@ function Remove-StaleKeyboardLayoutRegistry {
 function Install-SelfToPath {
     param([switch]$DryRunOnly)
     $binDir = Join-Path $env:USERPROFILE ".local\bin"
-    $destPs1 = Join-Path $binDir "fix-ime.ps1"
-    $destCmd = Join-Path $binDir "fix-ime.cmd"
+    $destPs1 = Join-Path $binDir "ime-prune.ps1"
+    $destCmd = Join-Path $binDir "ime-prune.cmd"
     $cmdContent = @'
 @echo off
 where.exe pwsh >nul 2>&1
 if not errorlevel 1 (
-    pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0fix-ime.ps1" %*
+    pwsh -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0ime-prune.ps1" %*
 ) else (
-    powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0fix-ime.ps1" %*
+    powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0ime-prune.ps1" %*
 )
 '@
 
-    Write-Host "Installing fix-ime helper to: $binDir"
+    Write-Host "Installing ime-prune helper to: $binDir"
     if ($DryRunOnly) {
         Write-Host "  [DryRun] Would ensure directory: $binDir"
         Write-Host "  [DryRun] Would copy '$PSCommandPath' -> '$destPs1'"
