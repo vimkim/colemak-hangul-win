@@ -41,6 +41,43 @@ pub fn scancode_for_code(code: &str) -> Option<u16> {
     mapping_by_code(code).map(|k| k.scancode)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortcutRemap {
+    pub qwerty_vk: u16,
+    pub target_vk: u16,
+    pub target_scancode: u16,
+}
+
+fn base_char_to_vk(ch: char) -> Option<u16> {
+    match ch {
+        'a'..='z' => Some(u16::from(ch as u8 - b'a') + 0x41),
+        ';' => Some(0xBA), // VK_OEM_1
+        _ => None,
+    }
+}
+
+/// Derives the Colemak `VK_*`/scancode remap for `Ctrl`/`Alt`/`Win` shortcuts from the SSOT.
+///
+/// Matches `KBDCMK.DLL` and `colemakp.dll`: only the 17 Colemak letter/semicolon keys differ
+/// from QWERTY, leaving all 13 `colemakp` number/bracket swaps untouched.
+pub fn shortcut_remap_by_scancode(scancode: u16, profile: Profile) -> Option<ShortcutRemap> {
+    if matches!(profile, Profile::Qwerty) {
+        return None;
+    }
+    let mapping = mapping_by_scancode(scancode)?;
+    if mapping.colemak == mapping.qwerty {
+        return None;
+    }
+    let qwerty_vk = base_char_to_vk(mapping.qwerty.0)?;
+    let target_vk = base_char_to_vk(mapping.colemak.0)?;
+    let target_scancode = KEYS.iter().find(|k| k.qwerty.0 == mapping.colemak.0)?.scancode;
+    Some(ShortcutRemap {
+        qwerty_vk,
+        target_vk,
+        target_scancode,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -104,5 +141,85 @@ mod tests {
         assert_eq!(lookup_by_code("KeyE", false, Profile::Colemakp), Some('f'));
         assert_eq!(lookup_by_code("KeyP", false, Profile::Colemakp), Some(';'));
         assert_eq!(lookup_by_code("Semicolon", false, Profile::Colemakp), Some('o'));
+    }
+
+    #[test]
+    fn shortcut_remap_has_exact_17_key_bijection_for_colemak_and_colemakp() {
+        for profile in [Profile::Colemak, Profile::Colemakp] {
+            let mut count = 0usize;
+            let mut src_vks = BTreeSet::new();
+            let mut dst_vks = BTreeSet::new();
+            let mut dst_scs = BTreeSet::new();
+            for key in &KEYS {
+                if let Some(remap) = shortcut_remap_by_scancode(key.scancode, profile) {
+                    count += 1;
+                    src_vks.insert(remap.qwerty_vk);
+                    dst_vks.insert(remap.target_vk);
+                    dst_scs.insert(remap.target_scancode);
+                }
+            }
+            assert_eq!(count, 17, "profile {profile:?}");
+            assert_eq!(src_vks.len(), 17, "profile {profile:?}");
+            assert_eq!(dst_vks, src_vks, "profile {profile:?} must be a bijection");
+            assert_eq!(dst_scs.len(), 17, "profile {profile:?}");
+        }
+
+        let qwerty_count = KEYS
+            .iter()
+            .filter(|k| shortcut_remap_by_scancode(k.scancode, Profile::Qwerty).is_some())
+            .count();
+        assert_eq!(qwerty_count, 0);
+    }
+
+    #[test]
+    fn shortcut_remap_spot_checks() {
+        assert_eq!(
+            shortcut_remap_by_scancode(0x21, Profile::Colemakp), // KeyF -> T
+            Some(ShortcutRemap {
+                qwerty_vk: 0x46,
+                target_vk: 0x54,
+                target_scancode: 0x14,
+            })
+        );
+        assert_eq!(
+            shortcut_remap_by_scancode(0x14, Profile::Colemakp), // KeyT -> G
+            Some(ShortcutRemap {
+                qwerty_vk: 0x54,
+                target_vk: 0x47,
+                target_scancode: 0x22,
+            })
+        );
+        assert_eq!(
+            shortcut_remap_by_scancode(0x19, Profile::Colemakp), // KeyP -> ;
+            Some(ShortcutRemap {
+                qwerty_vk: 0x50,
+                target_vk: 0xBA,
+                target_scancode: 0x27,
+            })
+        );
+        assert_eq!(
+            shortcut_remap_by_scancode(0x27, Profile::Colemakp), // Semicolon -> O
+            Some(ShortcutRemap {
+                qwerty_vk: 0xBA,
+                target_vk: 0x4F,
+                target_scancode: 0x18,
+            })
+        );
+
+        for unchanged in [
+            "KeyC",
+            "KeyV",
+            "Digit1",
+            "BracketLeft",
+            "BracketRight",
+            "Backquote",
+        ] {
+            let sc = scancode_for_code(unchanged).unwrap();
+            assert_eq!(
+                shortcut_remap_by_scancode(sc, Profile::Colemakp),
+                None,
+                "{unchanged} must not be remapped for shortcuts"
+            );
+        }
     }
 }

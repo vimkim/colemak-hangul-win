@@ -20,7 +20,7 @@ Colemak KRW는 Rust로 작성한 네이티브 Windows TSF(Text Services Framewor
   </picture>
 </p>
 
-`colemak-krw-core`는 [`spec/colemakp.json`](./spec/colemakp.json) SSOT에서 빌드 시점에 ANSI-104 47개 키맵을 생성하고, 두벌식 오토마타와 `Right Alt` 탭/조합 판정 로직을 수행합니다. `colemak-krw-tsf`는 이를 `ITfTextInputProcessorEx`, `ITfKeyEventSink`(`Right Alt` 단독 탭을 위한 `OnTestKeyUp` 처리 포함), `ITfEditSession`, 작업 표시줄 `A`/`가` `ITfLangBarItemButton`이 담긴 공통 COM `rlib`로 감쌉니다. `crates/variants/` 아래의 각 크레이트는 `export_tsf_variant!` 매크로로 고유 CLSID와 프로필 GUID를 가진 독립 DLL을 생성합니다.
+`colemak-krw-core`는 [`spec/colemakp.json`](./spec/colemakp.json) SSOT에서 빌드 시점에 ANSI-104 47개 키맵(및 Colemak `VK_*`/스캔코드 단축키 17개 키 매핑)을 생성하고, 두벌식 오토마타와 `Right Alt` 탭/조합 판정 로직을 수행합니다. `colemak-krw-tsf`는 이를 `ITfTextInputProcessorEx`, `ITfKeyEventSink`(`Right Alt` 단독 탭을 위한 `OnTestKeyUp` 처리 포함), `Ctrl+*` / `Alt+*` 단축키를 Colemak 가상 키로 재매핑하는 스레드 로컬 `WH_GETMESSAGE` 훅, `ITfEditSession`, 작업 표시줄 `A`/`가` `ITfLangBarItemButton`이 담긴 공통 COM `rlib`로 감쌉니다. `crates/variants/` 아래의 각 크레이트는 `export_tsf_variant!` 매크로로 고유 CLSID와 프로필 GUID를 가진 독립 DLL을 생성합니다.
 
 ## 제공 변형
 
@@ -51,7 +51,8 @@ cargo run -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK 
 Windows(`rustc 1.85.1`)에서 실제 검증한 테스트, 시뮬레이션, PE export 결과입니다.
 
 ```text
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-krw-core
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-krw-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
 KeyK               mode=Hangul  committed="" composing=Some('하')

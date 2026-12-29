@@ -2,6 +2,7 @@ pub mod class_factory;
 pub mod edit_session;
 pub mod langbar;
 pub mod register;
+pub mod shortcut_hook;
 pub mod text_service;
 pub mod variant;
 

@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -19,6 +19,7 @@ use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, 
 
 use crate::edit_session::CommitAndComposeEditSession;
 use crate::langbar::LangBarButton;
+use crate::shortcut_hook;
 use crate::variant::VariantSpec;
 use crate::{dec_object_count, inc_object_count};
 
@@ -47,6 +48,7 @@ pub struct ColemakKrwTextService {
     state: Rc<RefCell<ServiceState>>,
     composition: Rc<RefCell<CompositionSlot>>,
     langbar: RefCell<Option<ComObject<LangBarButton>>>,
+    hook_installed: Cell<bool>,
 }
 
 impl ColemakKrwTextService {
@@ -57,12 +59,16 @@ impl ColemakKrwTextService {
             state: Rc::new(RefCell::new(ServiceState::new(variant))),
             composition: Rc::new(RefCell::new(CompositionSlot::default())),
             langbar: RefCell::new(None),
+            hook_installed: Cell::new(false),
         }
     }
 }
 
 impl Drop for ColemakKrwTextService {
     fn drop(&mut self) {
+        if self.hook_installed.replace(false) {
+            shortcut_hook::uninstall();
+        }
         dec_object_count();
     }
 }
@@ -133,6 +139,10 @@ impl ColemakKrwTextService_Impl {
             st.engine.reset();
         }
 
+        if !self.hook_installed.get() && shortcut_hook::install(self.variant.config.profile) {
+            self.hook_installed.set(true);
+        }
+
         // Best-effort Language Bar indicator (`A` / `가`). Some hosts lack ITfLangBarItemMgr.
         if let Ok(langbar_mgr) = mgr.cast::<ITfLangBarItemMgr>() {
             let btn = ComObject::new(LangBarButton::new(
@@ -193,6 +203,9 @@ impl ITfTextInputProcessor_Impl for ColemakKrwTextService_Impl {
     }
 
     fn Deactivate(&self) -> Result<()> {
+        if self.hook_installed.replace(false) {
+            shortcut_hook::uninstall();
+        }
         let (mgr_opt, tid) = {
             let mut st = self.state.borrow_mut();
             st.engine.reset();
@@ -233,6 +246,7 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
     fn OnSetFocus(&self, fforeground: BOOL) -> Result<()> {
         if !fforeground.as_bool() {
             let _ = catch_unwind(AssertUnwindSafe(|| {
+                shortcut_hook::clear_state();
                 self.state.borrow_mut().engine.reset();
                 self.composition.borrow_mut().0 = None;
             }));

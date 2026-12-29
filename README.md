@@ -20,7 +20,7 @@ Colemak KRW is a native Windows TSF (Text Services Framework) IME written in Rus
   </picture>
 </p>
 
-`colemak-krw-core` generates all 47 ANSI-104 key mappings at build time from the vendored [`spec/colemakp.json`](./spec/colemakp.json) SSOT and runs the Dubeolsik composition automata and `Right Alt` tap/chord logic. `colemak-krw-tsf` wraps that engine as a shared COM `rlib` implementing `ITfTextInputProcessorEx`, `ITfKeyEventSink` (including `OnTestKeyUp` handling for standalone `Right Alt` taps), `ITfEditSession`, and a taskbar `A`/`가` `ITfLangBarItemButton`. Each crate under `crates/variants/` invokes `export_tsf_variant!` to produce an independent DLL with its own CLSID and profile GUID.
+`colemak-krw-core` generates all 47 ANSI-104 key mappings (plus the 17-key Colemak `VK_*`/scancode shortcut bijection) at build time from the vendored [`spec/colemakp.json`](./spec/colemakp.json) SSOT and runs the Dubeolsik composition automata and `Right Alt` tap/chord logic. `colemak-krw-tsf` wraps that engine as a shared COM `rlib` implementing `ITfTextInputProcessorEx`, `ITfKeyEventSink` (including `OnTestKeyUp` handling for standalone `Right Alt` taps), a thread-local `WH_GETMESSAGE` hook that remaps `Ctrl+*` / `Alt+*` shortcuts to Colemak virtual keys, `ITfEditSession`, and a taskbar `A`/`가` `ITfLangBarItemButton`. Each crate under `crates/variants/` invokes `export_tsf_variant!` to produce an independent DLL with its own CLSID and profile GUID.
 
 ## Variants
 
@@ -51,7 +51,8 @@ Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace 
 Verified workspace test, typing simulation, and PE export output on Windows (`rustc 1.85.1`):
 
 ```text
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-krw-core
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-krw-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
 KeyK               mode=Hangul  committed="" composing=Some('하')
