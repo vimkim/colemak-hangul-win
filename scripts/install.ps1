@@ -85,7 +85,20 @@ if (-not $isAdmin) {
     }
 } else {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    Copy-Item -LiteralPath $builtDll -Destination $installedDll -Force
+    Get-ChildItem -LiteralPath $InstallDir -Filter "$($meta.Dll).old.*" -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+    try {
+        Copy-Item -LiteralPath $builtDll -Destination $installedDll -Force -ErrorAction Stop
+    } catch {
+        if (Test-Path -LiteralPath $installedDll) {
+            $backup = "$installedDll.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+            Move-Item -LiteralPath $installedDll -Destination $backup -Force
+            Copy-Item -LiteralPath $builtDll -Destination $installedDll -Force -ErrorAction Stop
+        } else {
+            throw
+        }
+    }
 
     $proc = Start-Process -FilePath "regsvr32.exe" -ArgumentList @("/s", "`"$installedDll`"") -Wait -PassThru
     if ($proc.ExitCode -ne 0) {

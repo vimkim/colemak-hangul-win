@@ -2,8 +2,13 @@ use crate::hangul::{HangulComposer, qwerty_char_to_jamo};
 use crate::keymap::{self, Profile};
 
 pub const VK_HANGUL: u16 = 0x15;
+pub const VK_SHIFT: u16 = 0x10;
+pub const VK_LSHIFT: u16 = 0xA0;
+pub const VK_RSHIFT: u16 = 0xA1;
 pub const VK_RMENU: u16 = 0xA5;
 pub const SC_BACKSPACE: u16 = 0x0e;
+pub const SC_LSHIFT: u16 = 0x2a;
+pub const SC_RSHIFT: u16 = 0x36;
 pub const SC_CAPSLOCK: u16 = 0x3a;
 pub const SC_RALT: u16 = 0xe038;
 
@@ -119,6 +124,10 @@ impl InputEngine {
         scancode == SC_RALT || vk == VK_RMENU
     }
 
+    fn is_shift_key(scancode: u16, vk: u16) -> bool {
+        matches!(vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT) || matches!(scancode, SC_LSHIFT | SC_RSHIFT)
+    }
+
     /// Read-only predicate for TSF `OnTestKeyDown` so state is never mutated twice.
     pub fn will_handle_key_down(&self, scancode: u16, vk: u16, mods: Modifiers) -> bool {
         if vk == VK_HANGUL {
@@ -129,6 +138,9 @@ impl InputEngine {
         }
         if mods.ctrl || mods.alt || mods.win {
             return false;
+        }
+        if Self::is_shift_key(scancode, vk) {
+            return self.hangul.is_composing();
         }
         if scancode == SC_BACKSPACE {
             return self.hangul.is_composing();
@@ -183,6 +195,21 @@ impl InputEngine {
                 composing: None,
                 consumed: false,
                 pass_backspace: false,
+            };
+        }
+
+        // Eat bare Shift key-down while composing Hangul so host apps (e.g. Terminal,
+        // browsers, editors) do not terminate the active composition before twin jamo input.
+        if Self::is_shift_key(scancode, vk) {
+            return if self.hangul.is_composing() {
+                KeyAction {
+                    committed: String::new(),
+                    composing: self.hangul.composing(),
+                    consumed: true,
+                    pass_backspace: false,
+                }
+            } else {
+                KeyAction::pass()
             };
         }
 
@@ -473,5 +500,55 @@ mod tests {
         assert!(bksp.consumed);
         assert!(!bksp.pass_backspace);
         assert_eq!(bksp.composing, Some('ㅎ'));
+    }
+
+    #[test]
+    fn shift_press_during_hangul_composition_is_eaten_without_flushing() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        engine.set_mode(InputMode::Hangul);
+        let none = Modifiers::default();
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+
+        let mut out = String::new();
+        for code in ["KeyW", "KeyH", "KeyG", "KeyD", "KeyK", "KeyW", "KeyU"] {
+            out.push_str(&engine.on_key_down(sc(code), 0, none).committed);
+        }
+        assert_eq!(engine.composing(), Some('져'));
+
+        // Raw Shift press before typing twin consonant 'ㅆ' (Shift+KeyT)
+        assert!(engine.will_handle_key_down(SC_LSHIFT, VK_SHIFT, shift));
+        let raw_shift = engine.on_key_down(SC_LSHIFT, VK_SHIFT, shift);
+        assert!(raw_shift.consumed);
+        assert_eq!(raw_shift.committed, "");
+        assert_eq!(raw_shift.composing, Some('져'));
+
+        out.push_str(&engine.on_key_down(sc("KeyT"), 0, shift).committed);
+        assert_eq!(engine.composing(), Some('졌'));
+
+        for code in ["KeyE", "KeyK"] {
+            out.push_str(&engine.on_key_down(sc(code), 0, none).committed);
+        }
+        if let Some(ch) = engine.flush() {
+            out.push(ch);
+        }
+        assert_eq!(out, "좋아졌다");
+    }
+
+    #[test]
+    fn shift_press_when_not_composing_passes_through() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert!(!engine.will_handle_key_down(SC_LSHIFT, VK_SHIFT, shift));
+        assert!(!engine.on_key_down(SC_LSHIFT, VK_SHIFT, shift).consumed);
+
+        engine.set_mode(InputMode::Hangul);
+        assert!(!engine.will_handle_key_down(SC_RSHIFT, VK_RSHIFT, shift));
+        assert!(!engine.on_key_down(SC_RSHIFT, VK_RSHIFT, shift).consumed);
     }
 }

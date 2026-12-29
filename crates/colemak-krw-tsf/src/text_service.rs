@@ -13,7 +13,7 @@ use windows::Win32::UI::TextServices::{
     ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem,
     ITfLangBarItemButton, ITfLangBarItemMgr,
     ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
-    ITfThreadMgr, TF_ES_READWRITE, TF_ES_SYNC,
+    ITfThreadMgr, TF_E_SYNCHRONOUS, TF_ES_ASYNC, TF_ES_READWRITE, TF_ES_SYNC,
 };
 use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
@@ -171,7 +171,17 @@ impl ColemakKrwTextService_Impl {
         )
         .into();
         unsafe {
-            let _ = context.RequestEditSession(client_id, &session, TF_ES_SYNC | TF_ES_READWRITE)?;
+            match context.RequestEditSession(client_id, &session, TF_ES_SYNC | TF_ES_READWRITE) {
+                Ok(_) => {}
+                Err(e) if e.code() == TF_E_SYNCHRONOUS => {
+                    let _ = context.RequestEditSession(
+                        client_id,
+                        &session,
+                        TF_ES_ASYNC | TF_ES_READWRITE,
+                    )?;
+                }
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
     }
@@ -256,21 +266,19 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
             let sc = extract_scancode(lparam);
             let vk = wparam.0 as u16;
             let mods = read_modifiers();
-            let (mode_before, action, mode_after) = {
+            let (mode_before, comp_before, action, mode_after) = {
                 let mut st = self.state.borrow_mut();
                 let before = st.engine.mode();
+                let comp = st.engine.composing();
                 let act = st.engine.on_key_down(sc, vk, mods);
                 let after = st.engine.mode();
-                (before, act, after)
+                (before, comp, act, after)
             };
             if mode_before != mode_after {
                 self.notify_langbar();
             }
-            let has_active_comp = self.composition.borrow().0.is_some();
 
-            if (!action.committed.is_empty() || action.composing.is_some() || has_active_comp)
-                && (action.consumed || !action.committed.is_empty())
-            {
+            if !action.committed.is_empty() || action.composing != comp_before {
                 if let Ok(ctx) = pic.ok() {
                     let _ = self.request_edit_session(ctx, action.committed, action.composing);
                 }
