@@ -50,8 +50,16 @@ try {
         "colemakp_capslock_to_backspace.dll",
         "colemak_capslock_to_backspace.dll"
     )
+    $kbdDlls = @(
+        "colemakp_kr_kbd.dll",
+        "colemak_kr_kbd.dll",
+        "colemakp_caps_kr_kbd.dll",
+        "colemak_caps_kr_kbd.dll"
+    )
     $x86Assets = $dlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x86.dll" }
-    $binaries = $dlls + $x86Assets + @("colemak-hangul-win-cli.exe")
+    $kbdX64Assets = $kbdDlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x64.dll" }
+    $kbdWow64Assets = $kbdDlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-wow64.dll" }
+    $binaries = $dlls + $x86Assets + $kbdX64Assets + $kbdWow64Assets + @("colemak-hangul-win-cli.exe")
     $stageDir = Join-Path $repoRoot "target\release-stage\$tag"
     $mode = if ($Local) { "local-gh" } else { "ci-tag" }
 
@@ -95,7 +103,7 @@ try {
         Write-Host "gh on PATH  : $hasGh"
         if ($Local) {
             Write-Host "Stage dir   : $stageDir"
-            Write-Host "Assets (11) :"
+            Write-Host "Assets (19) :"
             foreach ($b in $binaries) { Write-Host "  - $b" }
             Write-Host "  - $zipName"
             Write-Host "  - SHA256SUMS.txt"
@@ -106,7 +114,7 @@ try {
             }
             Write-Host "  cargo build --workspace --release"
             Write-Host "  cargo build --release --target i686-pc-windows-msvc -p <4 variants>"
-            Write-Host "  gh release create/upload $tag <11 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
+            Write-Host "  gh release create/upload $tag <19 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
         } else {
             Write-Host "Commands    :"
             if (-not $SkipChecks) {
@@ -141,6 +149,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "cargo build --workspace --release failed with exit code $LASTEXITCODE" }
     & cargo build --release --target i686-pc-windows-msvc -p colemakp-capslock-unmapped -p colemak-capslock-unmapped -p colemakp-capslock-to-backspace -p colemak-capslock-to-backspace
     if ($LASTEXITCODE -ne 0) { throw "cargo build (i686 WOW64) failed with exit code $LASTEXITCODE" }
+    & pwsh -NoLogo -NoProfile -File (Join-Path $repoRoot "kbd\build_kbd.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "kbd\build_kbd.ps1 failed with exit code $LASTEXITCODE" }
 
     if (Test-Path -LiteralPath $stageDir) {
         Remove-Item -LiteralPath $stageDir -Recurse -Force
@@ -149,6 +159,8 @@ try {
     $bundleDir = Join-Path $stageDir "bundle"
     New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "scripts") | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "x86") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "kbd\x64") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "kbd\wow64") | Out-Null
 
     foreach ($bin in ($dlls + @("colemak-hangul-win-cli.exe"))) {
         $src = Join-Path $repoRoot "target\release\$bin"
@@ -166,6 +178,17 @@ try {
         $x86Asset = "$([IO.Path]::GetFileNameWithoutExtension($dll))-x86.dll"
         Copy-Item -LiteralPath $x86Src -Destination (Join-Path $stageDir $x86Asset) -Force
         Copy-Item -LiteralPath $x86Src -Destination (Join-Path $bundleDir "x86\$dll") -Force
+    }
+    foreach ($kd in $kbdDlls) {
+        $stem = [IO.Path]::GetFileNameWithoutExtension($kd)
+        $kx64 = Join-Path $repoRoot "target\kbd\x64\$kd"
+        $kw64 = Join-Path $repoRoot "target\kbd\wow64\$kd"
+        if (-not (Test-Path -LiteralPath $kx64)) { throw "Missing $kx64" }
+        if (-not (Test-Path -LiteralPath $kw64)) { throw "Missing $kw64" }
+        Copy-Item -LiteralPath $kx64 -Destination (Join-Path $stageDir "$stem-x64.dll") -Force
+        Copy-Item -LiteralPath $kw64 -Destination (Join-Path $stageDir "$stem-wow64.dll") -Force
+        Copy-Item -LiteralPath $kx64 -Destination (Join-Path $bundleDir "kbd\x64\$kd") -Force
+        Copy-Item -LiteralPath $kw64 -Destination (Join-Path $bundleDir "kbd\wow64\$kd") -Force
     }
     foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\$s") -Destination (Join-Path $bundleDir "scripts\$s") -Force

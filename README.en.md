@@ -51,7 +51,7 @@ Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace 
 Verified workspace test, typing simulation, and PE export output on Windows (`rustc 1.85.1`):
 
 ```text
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-hangul-win-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
@@ -88,7 +88,7 @@ $env:COLEMAK_HANGUL_WIN_VARIANT = "colemak-capslock-to-backspace"
 irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
 ```
 
-From a cloned repository, download and install without building locally using `just install-remote-bin` (or `just install-remote-<variant>`), or build and install locally with `just install`. Every install recipe self-elevates only the copy to `C:\Program Files\ColemakHangulWin` and `regsvr32`, keeping existing IMEs such as Nalgaeset intact:
+From a cloned repository, download and install without building locally using `just install-remote-bin` (or `just install-remote-<variant>`), or build and install locally with `just install`. Both x64 and 32-bit (WOW64, e.g., KakaoTalk) TSF DLLs are installed automatically. Every install recipe self-elevates only the copy to `C:\Program Files\ColemakHangulWin` and `regsvr32`, keeping existing IMEs such as Nalgaeset intact:
 
 ```sh
 just install-remote-bin
@@ -96,6 +96,17 @@ just install
 just uninstall
 just uninstall-all
 ```
+
+### Optional: Replace Kernel Korean Base Layout (`LayerDriver KOR`)
+
+On Windows 11, when a Korean TSF IME (`type=1`) is active, the kernel (`win32k`) routes `0x04120412` through `i8042prt\Parameters\LayerDriver KOR` (`kbd103.dll`). Without replacing it, OS-global hotkeys such as `Win+Shift+S` and password fields (`ES_PASSWORD`, where TSF is disabled) stay on physical QWERTY positions. Opt in to `-InstallBaseLayout` to swap `LayerDriver KOR` to the matching Colemak/Colemakp `kbd103`-compatible native layout (the original driver is backed up to `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR` and automatically restored by `uninstall.ps1`; **1 reboot or sign-out** is required to apply or revert):
+
+```powershell
+$env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"
+irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
+```
+
+From a cloned repository, run `just install-with-base-layout` or `just install-remote-with-base-layout`.
 
 Per-variant recipes are also available in `just --choose` (for example `just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, or `just uninstall-colemak_capslock_to_backspace`). When multiple variants are registered, switch between them using Windows `Win+Space`.
 
@@ -113,6 +124,11 @@ crates/
     colemak-capslock-unmapped/           # -> colemak_capslock_unmapped.dll
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
+kbd/
+  generate_kbd.py                        # Generate kbd103-compatible 0412 KBD C sources
+  build_kbd.ps1                          # Build x64 and wow64 native KBD DLLs via MSVC
+  verify_kbd.py                          # Verify PE native flags, KBDTABLES, and KBDNLSTABLES
+  src/                                   # Generated C sources, header, and .def
 .github/workflows/
   ci.yml                                 # Windows test, clippy, release build, and PE export check
   release.yml                            # Hybrid tag-triggered Windows release workflow

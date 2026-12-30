@@ -5,6 +5,8 @@ param(
     [string]$Repo,
     [string]$InstallDir,
     [switch]$SkipWow64,
+    [Alias("KoreanBaseLayout", "GlobalHotkeys")]
+    [switch]$InstallBaseLayout,
     [switch]$SkipUserTip,
     [switch]$NoVerifyChecksum,
     [switch]$DryRun,
@@ -26,30 +28,40 @@ if (-not $InstallDir) {
     $InstallDir = if ($env:COLEMAK_HANGUL_WIN_INSTALL_DIR) { $env:COLEMAK_HANGUL_WIN_INSTALL_DIR } else { "C:\Program Files\ColemakHangulWin" }
 }
 
+$envBaseLayout = $false
+if ($env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT) {
+    $envBaseLayout = @("1", "true", "yes") -contains $env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT.Trim().ToLowerInvariant()
+}
+$wantsKbd = [bool]$InstallBaseLayout -or $envBaseLayout
+
 $VariantMeta = @{
     "colemak-capslock-unmapped" = @{
-        Dll = "colemak_capslock_unmapped.dll"
-        Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6221}"
+        Dll         = "colemak_capslock_unmapped.dll"
+        Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6221}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6231}"
         DisplayName = "Colemak Hangul"
+        KbdDll      = "colemak_kr_kbd.dll"
     }
     "colemakp-capslock-unmapped" = @{
-        Dll = "colemakp_capslock_unmapped.dll"
-        Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6222}"
+        Dll         = "colemakp_capslock_unmapped.dll"
+        Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6222}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6232}"
         DisplayName = "Colemakp Hangul"
+        KbdDll      = "colemakp_kr_kbd.dll"
     }
     "colemak-capslock-to-backspace" = @{
-        Dll = "colemak_capslock_to_backspace.dll"
-        Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6223}"
+        Dll         = "colemak_capslock_to_backspace.dll"
+        Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6223}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6233}"
         DisplayName = "Colemak Hangul (Caps->Bksp)"
+        KbdDll      = "colemak_caps_kr_kbd.dll"
     }
     "colemakp-capslock-to-backspace" = @{
-        Dll = "colemakp_capslock_to_backspace.dll"
-        Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6224}"
+        Dll         = "colemakp_capslock_to_backspace.dll"
+        Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6224}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6234}"
         DisplayName = "Colemakp Hangul (Caps->Bksp)"
+        KbdDll      = "colemakp_caps_kr_kbd.dll"
     }
 }
 
@@ -67,6 +79,9 @@ Options:
   -Repo <owner/name>    GitHub repository slug (env: COLEMAK_HANGUL_WIN_REPO).
   -InstallDir <path>    Install directory (env: COLEMAK_HANGUL_WIN_INSTALL_DIR).
   -SkipWow64            Skip installing/registering the 32-bit (x86/WOW64) DLL.
+  -InstallBaseLayout    Opt in to replacing LayerDriver KOR (env: COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT=1)
+                        so Win+Shift+S / Win+* global hotkeys and password fields use Colemak positions.
+                        Backs up the original driver and restores it on uninstall. Requires 1 reboot.
   -SkipUserTip          Do not add the InputMethodTip to the current user's ko language list.
   -NoVerifyChecksum     Skip SHA256SUMS.txt verification.
   -DryRun               Print resolved download URLs and install target without downloading.
@@ -87,13 +102,17 @@ $baseUrl = if ($Tag -eq "latest") {
 }
 $dllStem = [IO.Path]::GetFileNameWithoutExtension($meta.Dll)
 $x86DllAsset = "$dllStem-x86.dll"
+$kbdStem = [IO.Path]::GetFileNameWithoutExtension($meta.KbdDll)
+$kbdX64Asset = "$kbdStem-x64.dll"
+$kbdWow64Asset = "$kbdStem-wow64.dll"
 $dllUrl = "$baseUrl/$($meta.Dll)"
 $x86DllUrl = "$baseUrl/$x86DllAsset"
+$kbdX64Url = "$baseUrl/$kbdX64Asset"
+$kbdWow64Url = "$baseUrl/$kbdWow64Asset"
 $sumsUrl = "$baseUrl/SHA256SUMS.txt"
 $tip = "0412:$($meta.Clsid)$($meta.ProfileGuid)"
 $installedDll = Join-Path $InstallDir $meta.Dll
 $installedX86Dll = Join-Path (Join-Path $InstallDir "x86") $meta.Dll
-$sys32Regsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
 $sysWow64Regsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
 $wantsX86 = (-not $SkipWow64) -and (Test-Path -LiteralPath $sysWow64Regsvr)
 
@@ -104,9 +123,12 @@ if ($DryRun) {
     Write-Host "Tag          : $Tag"
     Write-Host "DLL URL (x64): $dllUrl"
     Write-Host "DLL URL (x86): $(if ($wantsX86) { $x86DllUrl } else { '(skipped)' })"
+    Write-Host "KBD URL (x64): $(if ($wantsKbd) { $kbdX64Url } else { '(skipped)' })"
+    Write-Host "KBD URL (w64): $(if ($wantsKbd) { $kbdWow64Url } else { '(skipped)' })"
     Write-Host "Checksum URL : $sumsUrl (verify: $(-not $NoVerifyChecksum))"
     Write-Host "Install (x64): $installedDll"
     Write-Host "Install (x86): $(if ($wantsX86) { $installedX86Dll } else { '(skipped)' })"
+    Write-Host "Base layout  : $(if ($wantsKbd) { "LayerDriver KOR -> $($meta.KbdDll) (opt-in)" } else { '(unchanged)' })"
     Write-Host "User TIP     : $tip (add: $(-not $SkipUserTip))"
     exit 0
 }
@@ -117,6 +139,32 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
 
 $stageDir = Join-Path ([IO.Path]::GetTempPath()) ("colemak-hangul-win-release-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+function Get-OptionalVerifiedAsset {
+    param(
+        [string]$AssetName,
+        [string]$Url,
+        [string]$Label,
+        [string]$MinVersionNote
+    )
+    if ($NoVerifyChecksum -or $checksums.ContainsKey($AssetName)) {
+        $dest = Join-Path $stageDir $AssetName
+        Write-Host "Downloading $AssetName from $Url..."
+        Invoke-WebRequest -Uri $Url -OutFile $dest -UseBasicParsing
+        if (-not $NoVerifyChecksum) {
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $dest).Hash.ToLowerInvariant()
+            if ($actual -ne $checksums[$AssetName]) {
+                throw "SHA256 mismatch for '$AssetName': expected $($checksums[$AssetName]), got $actual"
+            }
+            Write-Host "SHA256 verified ($Label): $actual"
+        }
+        Unblock-File -LiteralPath $dest -ErrorAction SilentlyContinue
+        return $dest
+    } else {
+        Write-Warning "Release '$Tag' does not include '$AssetName'; $MinVersionNote."
+        return ""
+    }
+}
 
 try {
     $downloadedDll = Join-Path $stageDir $meta.Dll
@@ -143,53 +191,48 @@ try {
         }
         Write-Host "SHA256 verified (x64): $actualHash"
     }
-
     Unblock-File -LiteralPath $downloadedDll -ErrorAction SilentlyContinue
 
-    $downloadedX86Dll = ""
-    if ($wantsX86) {
-        if ($NoVerifyChecksum -or $checksums.ContainsKey($x86DllAsset)) {
-            $candidateX86 = Join-Path $stageDir $x86DllAsset
-            Write-Host "Downloading $x86DllAsset from $x86DllUrl..."
-            Invoke-WebRequest -Uri $x86DllUrl -OutFile $candidateX86 -UseBasicParsing
-            if (-not $NoVerifyChecksum) {
-                $actualX86Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $candidateX86).Hash.ToLowerInvariant()
-                if ($actualX86Hash -ne $checksums[$x86DllAsset]) {
-                    throw "SHA256 mismatch for '$x86DllAsset': expected $($checksums[$x86DllAsset]), got $actualX86Hash"
-                }
-                Write-Host "SHA256 verified (x86/WOW64): $actualX86Hash"
-            }
-            Unblock-File -LiteralPath $candidateX86 -ErrorAction SilentlyContinue
-            $downloadedX86Dll = $candidateX86
-        } else {
-            Write-Warning "Release '$Tag' does not include '$x86DllAsset'; installing x64 only (32-bit WOW64 apps require v0.3.0+)."
+    $downloadedX86Dll = if ($wantsX86) {
+        Get-OptionalVerifiedAsset -AssetName $x86DllAsset -Url $x86DllUrl -Label "x86/WOW64" -MinVersionNote "installing x64 only (32-bit WOW64 apps require v0.3.0+)"
+    } else { "" }
+
+    $downloadedKbdX64 = ""
+    $downloadedKbdWow64 = ""
+    if ($wantsKbd) {
+        $downloadedKbdX64 = Get-OptionalVerifiedAsset -AssetName $kbdX64Asset -Url $kbdX64Url -Label "kbd-x64" -MinVersionNote "skipping kernel 0412 base layout (requires v0.4.0+)"
+        if ($downloadedKbdX64) {
+            $downloadedKbdWow64 = Get-OptionalVerifiedAsset -AssetName $kbdWow64Asset -Url $kbdWow64Url -Label "kbd-wow64" -MinVersionNote "installing x64 kernel 0412 base layout only"
         }
     }
 
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 
-    if (-not $isAdmin) {
-        # Write a self-contained helper in $stageDir so elevation works even when $PSCommandPath is empty (irm | iex).
-        $helperPath = Join-Path $stageDir "register-dll.ps1"
-        $helperScript = @'
+    $helperPath = Join-Path $stageDir "register-dll.ps1"
+    $helperScript = @'
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$SourceDll,
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DllName,
     [Parameter(Mandatory = $true)][string]$DisplayName,
-    [string]$SourceX86Dll = ""
+    [string]$SourceX86Dll = "",
+    [string]$SourceKbdX64 = "",
+    [string]$SourceKbdWow64 = "",
+    [string]$KbdDllName = ""
 )
 $ErrorActionPreference = "Stop"
 
-function Install-And-RegisterDll {
-    param(
-        [string]$Source,
-        [string]$Destination,
-        [string]$RegsvrExe,
-        [string]$Label
-    )
+$AllKbdDlls = @(
+    "colemak_kr_kbd.dll",
+    "colemakp_kr_kbd.dll",
+    "colemak_caps_kr_kbd.dll",
+    "colemakp_caps_kr_kbd.dll"
+)
+
+function Copy-DllReplaceLocked {
+    param([string]$Source, [string]$Destination)
     $destDir = Split-Path -Parent $Destination
     $leaf = Split-Path -Leaf $Destination
     New-Item -ItemType Directory -Force -Path $destDir | Out-Null
@@ -207,6 +250,11 @@ function Install-And-RegisterDll {
             throw
         }
     }
+}
+
+function Install-And-RegisterDll {
+    param([string]$Source, [string]$Destination, [string]$RegsvrExe, [string]$Label)
+    Copy-DllReplaceLocked -Source $Source -Destination $Destination
     $proc = Start-Process -FilePath $RegsvrExe -ArgumentList @("/s", "`"$Destination`"") -Wait -PassThru
     if ($proc.ExitCode -ne 0) {
         throw "$RegsvrExe failed for '$Destination' with exit code $($proc.ExitCode) (0x$($proc.ExitCode.ToString('X8')))"
@@ -221,64 +269,68 @@ if ($SourceX86Dll -and (Test-Path -LiteralPath $SourceX86Dll) -and (Test-Path -L
     $x86Dest = Join-Path (Join-Path $InstallDir "x86") $DllName
     Install-And-RegisterDll -Source $SourceX86Dll -Destination $x86Dest -RegsvrExe $sysWow64Regsvr -Label "$DisplayName [x86/WOW64]"
 }
-'@
-        Set-Content -LiteralPath $helperPath -Value $helperScript -Encoding UTF8
 
+if ($SourceKbdX64 -and $KbdDllName -and (Test-Path -LiteralPath $SourceKbdX64)) {
+    $layoutsKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts"
+    Get-ChildItem -LiteralPath $layoutsKey | ForEach-Object {
+        $props = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+        if ($props.'Layout File' -and ($AllKbdDlls -contains $props.'Layout File')) {
+            Remove-Item -LiteralPath $_.PSPath -Force
+            Write-Host "Removed stale keyboard layout KLID $($_.PSChildName) ($($props.'Layout File'))"
+        }
+    }
+
+    Copy-DllReplaceLocked -Source $SourceKbdX64 -Destination (Join-Path $env:SystemRoot "System32\$KbdDllName")
+    if ($SourceKbdWow64 -and (Test-Path -LiteralPath $SourceKbdWow64)) {
+        Copy-DllReplaceLocked -Source $SourceKbdWow64 -Destination (Join-Path $env:SystemRoot "SysWOW64\$KbdDllName")
+    }
+
+    $i8042Key = "HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters"
+    $backupKey = "HKLM:\SOFTWARE\ColemakHangulWin"
+    $backupValueName = "OriginalLayerDriverKOR"
+    $backupProps = Get-ItemProperty -LiteralPath $backupKey -ErrorAction SilentlyContinue
+    $hasBackup = ($null -ne $backupProps) -and ($null -ne $backupProps.$backupValueName) -and (-not [string]::IsNullOrWhiteSpace([string]$backupProps.$backupValueName))
+    $currentProps = Get-ItemProperty -LiteralPath $i8042Key -ErrorAction SilentlyContinue
+    $currentDriver = if ($currentProps -and $currentProps.'LayerDriver KOR') { [string]$currentProps.'LayerDriver KOR' } else { "" }
+    if (-not $hasBackup) {
+        $origDriver = if ($currentDriver -and ($AllKbdDlls -notcontains $currentDriver)) { $currentDriver } else { "kbd103.dll" }
+        if (-not (Test-Path -LiteralPath $backupKey)) {
+            New-Item -Path $backupKey -Force | Out-Null
+        }
+        Set-ItemProperty -LiteralPath $backupKey -Name $backupValueName -Value $origDriver -Type String
+        Write-Host "Backed up LayerDriver KOR '$origDriver' -> $backupKey\$backupValueName"
+    }
+
+    Set-ItemProperty -LiteralPath $i8042Key -Name "LayerDriver KOR" -Value $KbdDllName -Type String
+    Write-Host "Set LayerDriver KOR = $KbdDllName (reboot or sign out/in required to reload 0x04120412 for Win+* hotkeys and password fields)"
+}
+'@
+    Set-Content -LiteralPath $helperPath -Value $helperScript -Encoding UTF8
+
+    if (-not $isAdmin) {
         $pwshExe = (Get-Process -Id $PID).Path
         $argList = @(
-            "-NoLogo",
-            "-NoProfile",
-            "-ExecutionPolicy", "Bypass",
+            "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", "`"$helperPath`"",
             "-SourceDll", "`"$downloadedDll`"",
             "-InstallDir", "`"$InstallDir`"",
             "-DllName", "`"$($meta.Dll)`"",
             "-DisplayName", "`"$($meta.DisplayName)`""
         )
-        if ($downloadedX86Dll) {
-            $argList += @("-SourceX86Dll", "`"$downloadedX86Dll`"")
+        if ($downloadedX86Dll) { $argList += @("-SourceX86Dll", "`"$downloadedX86Dll`"") }
+        if ($downloadedKbdX64) {
+            $argList += @("-SourceKbdX64", "`"$downloadedKbdX64`"", "-KbdDllName", "`"$($meta.KbdDll)`"")
         }
+        if ($downloadedKbdWow64) { $argList += @("-SourceKbdWow64", "`"$downloadedKbdWow64`"") }
         Write-Host "Requesting elevation to install and register $($meta.DisplayName)..."
         $elevated = Start-Process -FilePath $pwshExe -Verb RunAs -Wait -PassThru -ArgumentList $argList
         if ($elevated.ExitCode -ne 0) {
             throw "Elevated install failed with exit code $($elevated.ExitCode)"
         }
     } else {
-        function Install-And-RegisterDll {
-            param(
-                [string]$Source,
-                [string]$Destination,
-                [string]$RegsvrExe,
-                [string]$Label
-            )
-            $destDir = Split-Path -Parent $Destination
-            $leaf = Split-Path -Leaf $Destination
-            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-            Get-ChildItem -LiteralPath $destDir -Filter "$leaf.old.*" -ErrorAction SilentlyContinue | ForEach-Object {
-                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-            }
-            try {
-                Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
-            } catch {
-                if (Test-Path -LiteralPath $Destination) {
-                    $backup = "$Destination.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
-                    Move-Item -LiteralPath $Destination -Destination $backup -Force
-                    Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
-                } else {
-                    throw
-                }
-            }
-            $proc = Start-Process -FilePath $RegsvrExe -ArgumentList @("/s", "`"$Destination`"") -Wait -PassThru
-            if ($proc.ExitCode -ne 0) {
-                throw "$RegsvrExe failed for '$Destination' with exit code $($proc.ExitCode) (0x$($proc.ExitCode.ToString('X8')))"
-            }
-            Write-Host "Registered $Label ($Destination)"
-        }
-
-        Install-And-RegisterDll -Source $downloadedDll -Destination $installedDll -RegsvrExe $sys32Regsvr -Label "$($meta.DisplayName) [x64]"
-        if ($downloadedX86Dll) {
-            Install-And-RegisterDll -Source $downloadedX86Dll -Destination $installedX86Dll -RegsvrExe $sysWow64Regsvr -Label "$($meta.DisplayName) [x86/WOW64]"
-        }
+        & $helperPath -SourceDll $downloadedDll -InstallDir $InstallDir -DllName $meta.Dll -DisplayName $meta.DisplayName `
+            -SourceX86Dll $downloadedX86Dll -SourceKbdX64 $downloadedKbdX64 -SourceKbdWow64 $downloadedKbdWow64 `
+            -KbdDllName $meta.KbdDll
     }
 
     if (-not $SkipUserTip) {
@@ -296,6 +348,63 @@ if ($SourceX86Dll -and (Test-Path -LiteralPath $SourceX86Dll) -and (Test-Path -L
         } else {
             Write-Host "InputMethodTip already present under ko: $tip"
         }
+
+        if (-not ("ColemakHangulWinActivator" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public static class ColemakHangulWinActivator {
+    [DllImport("ole32.dll")]
+    public static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
+
+    [DllImport("ole32.dll")]
+    public static extern int CoCreateInstance(ref Guid rclsid, IntPtr pUnkOuter, uint dwClsContext, ref Guid riid, out IntPtr ppv);
+
+    [DllImport("ole32.dll")]
+    public static extern void CoUninitialize();
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int ActivateProfileDelegate(
+        IntPtr self,
+        uint dwProfileType,
+        ushort langid,
+        ref Guid clsid,
+        ref Guid guidProfile,
+        IntPtr hkl,
+        uint dwFlags
+    );
+
+    public static int ActivateTsfProfile(string clsidStr, string profileStr) {
+        CoInitializeEx(IntPtr.Zero, 2);
+        try {
+            Guid clsidMgr = new Guid("33C53A50-F456-4884-B049-85FD643ECFED");
+            Guid iidMgr = new Guid("71C6E74C-0F28-11D8-A82A-00065B84435C");
+            IntPtr ppv;
+            int hr = CoCreateInstance(ref clsidMgr, IntPtr.Zero, 1, ref iidMgr, out ppv);
+            if (hr != 0 || ppv == IntPtr.Zero) {
+                return hr;
+            }
+            try {
+                IntPtr vtbl = Marshal.ReadIntPtr(ppv);
+                IntPtr fnPtr = Marshal.ReadIntPtr(vtbl, 3 * IntPtr.Size);
+                var activate = (ActivateProfileDelegate)Marshal.GetDelegateForFunctionPointer(fnPtr, typeof(ActivateProfileDelegate));
+                Guid clsid = new Guid(clsidStr);
+                Guid profile = new Guid(profileStr);
+                return activate(ppv, 1, 0x0412, ref clsid, ref profile, IntPtr.Zero, 0x20000001u);
+            } finally {
+                Marshal.Release(ppv);
+            }
+        } finally {
+            CoUninitialize();
+        }
+    }
+}
+"@
+        }
+
+        $hr = [ColemakHangulWinActivator]::ActivateTsfProfile($meta.Clsid, $meta.ProfileGuid)
+        Write-Host ("Activated TSF profile $($meta.Clsid) (HRESULT: 0x" + $hr.ToString("X8") + ")")
     }
 } finally {
     if (Test-Path -LiteralPath $stageDir) {

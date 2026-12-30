@@ -10,10 +10,20 @@ default:
 install:
     pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-unmapped
 
+# Install the primary variant and opt in to replacing LayerDriver KOR (global Win+* hotkeys + password fields)
+[group('install')]
+install-with-base-layout:
+    pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-unmapped -InstallBaseLayout
+
 # Download and install the primary variant from GitHub Releases (no build)
 [group('install')]
 install-remote-bin *args:
     pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemakp-capslock-unmapped {{args}}
+
+# Download and install the primary variant with optional LayerDriver KOR base layout replacement
+[group('install')]
+install-remote-with-base-layout *args:
+    pwsh -NoLogo -NoProfile -File scripts/install-release.ps1 -Variant colemakp-capslock-unmapped -InstallBaseLayout {{args}}
 
 # Download and install colemakp_capslock_unmapped.dll from GitHub Releases
 [group('install')]

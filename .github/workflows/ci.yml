@@ -31,6 +31,15 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Build and verify kernel 0412 KBD DLLs
+        run: |
+          python kbd/generate_kbd.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoLogo -NoProfile -File kbd/build_kbd.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python kbd/verify_kbd.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build release workspace (x64 and x86/WOW64)
         run: |
           cargo build --workspace --release

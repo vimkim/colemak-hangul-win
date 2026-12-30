@@ -51,7 +51,7 @@ cargo run -p colemak-hangul-win-cli -- simulate --profile colemakp --mode ko Key
 Windows(`rustc 1.85.1`)에서 검증한 테스트, 시뮬레이션, PE export 결과입니다.
 
 ```text
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-hangul-win-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
@@ -88,7 +88,7 @@ $env:COLEMAK_HANGUL_WIN_VARIANT = "colemak-capslock-to-backspace"
 irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
 ```
 
-저장소를 클론한 상태에서는 `just install-remote-bin`(또는 `just install-remote-<variant>`)으로 빌드 없이 설치하거나 `just install`로 로컬 빌드 후 설치합니다. 모든 설치 레시피는 `C:\Program Files\ColemakHangulWin` 복사 및 `regsvr32` 단계만 UAC로 권한을 요청하며, 기존 입력기(날개셋 등)는 그대로 유지됩니다.
+저장소를 클론한 상태에서는 `just install-remote-bin`(또는 `just install-remote-<variant>`)으로 빌드 없이 설치하거나 `just install`로 로컬 빌드 후 설치합니다. x64와 32비트(WOW64, 카카오톡 등) TSF DLL이 함께 설치되며, 모든 설치 레시피는 `C:\Program Files\ColemakHangulWin` 복사 및 `regsvr32` 단계만 UAC로 권한을 요청하고 기존 입력기(날개셋 등)는 그대로 유지됩니다.
 
 ```sh
 just install-remote-bin
@@ -96,6 +96,17 @@ just install
 just uninstall
 just uninstall-all
 ```
+
+### 선택 옵션: 커널 한국어 기본 레이아웃 (`LayerDriver KOR`) 교체
+
+Windows 11은 한국어 TSF IME(`type=1`) 활성 시 커널(`win32k`)이 `i8042prt\Parameters\LayerDriver KOR`(`kbd103.dll`)을 통해 `0x04120412` 기본 배열을 처리하므로, 기본 설치만으로는 `Win+Shift+S` 같은 OS 전역 단축키와 TSF가 꺼지는 비밀번호 입력칸(`ES_PASSWORD`)이 물리 QWERTY 위치로 동작합니다. 두 곳 모두 Colemak/Colemakp 위치로 쓰려면 옵트인 플래그로 `LayerDriver KOR` 교체를 함께 설치할 수 있습니다(원본 드라이버는 `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR`에 백업되며 `uninstall.ps1` 실행 시 자동 복구됩니다. 적용/복구에는 **재부팅 또는 로그아웃 1회**가 필요합니다):
+
+```powershell
+$env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"
+irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
+```
+
+로컬 저장소에서는 `just install-with-base-layout` 또는 `just install-remote-with-base-layout`을 사용합니다.
 
 개별 변형 레시피(`just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, `just uninstall-colemak_capslock_to_backspace` 등)도 `just --choose`에서 바로 선택할 수 있습니다. 여러 변형을 동시에 설치하면 Windows의 `Win+Space`로 전환합니다.
 
@@ -113,6 +124,11 @@ crates/
     colemak-capslock-unmapped/           # -> colemak_capslock_unmapped.dll
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
+kbd/
+  generate_kbd.py                        # Generate kbd103-compatible 0412 KBD C sources
+  build_kbd.ps1                          # Build x64 and wow64 native KBD DLLs via MSVC
+  verify_kbd.py                          # Verify PE native flags, KBDTABLES, and KBDNLSTABLES
+  src/                                   # Generated C sources, header, and .def
 .github/workflows/
   ci.yml                                 # Windows test, clippy, release build, and PE export check
   release.yml                            # Hybrid tag-triggered Windows release workflow

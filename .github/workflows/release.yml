@@ -56,7 +56,7 @@ jobs:
               $assetCountRaw = & gh release view $tag --json assets --jq '.assets | length' 2>$null
               $viewExit = $LASTEXITCODE
               $global:LASTEXITCODE = 0
-              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 10)) {
+              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 19)) {
                   Write-Host "Release $tag already has $assetCountRaw assets; skipping duplicate CI build for push trigger."
                   $skip = "true"
               }
@@ -84,6 +84,12 @@ jobs:
           cargo build --workspace --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --target i686-pc-windows-msvc -p colemakp-capslock-unmapped -p colemak-capslock-unmapped -p colemakp-capslock-to-backspace -p colemak-capslock-to-backspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python kbd/generate_kbd.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pwsh -NoLogo -NoProfile -File kbd/build_kbd.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python kbd/verify_kbd.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify DLL PE exports
@@ -184,6 +190,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "scripts") | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "x86") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "kbd\x64") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "kbd\wow64") | Out-Null
 
           $dlls = @(
               "colemakp_capslock_unmapped.dll",
@@ -191,7 +199,15 @@ jobs:
               "colemakp_capslock_to_backspace.dll",
               "colemak_capslock_to_backspace.dll"
           )
+          $kbdDlls = @(
+              "colemakp_kr_kbd.dll",
+              "colemak_kr_kbd.dll",
+              "colemakp_caps_kr_kbd.dll",
+              "colemak_caps_kr_kbd.dll"
+          )
           $x86Assets = $dlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x86.dll" }
+          $kbdX64Assets = $kbdDlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x64.dll" }
+          $kbdWow64Assets = $kbdDlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-wow64.dll" }
           foreach ($bin in ($dlls + @("colemak-hangul-win-cli.exe"))) {
               $src = Join-Path "target\release" $bin
               if (-not (Test-Path -LiteralPath $src)) {
@@ -209,7 +225,18 @@ jobs:
               Copy-Item -LiteralPath $x86Src -Destination (Join-Path $dist $x86Asset) -Force
               Copy-Item -LiteralPath $x86Src -Destination (Join-Path $bundleDir "x86\$dll") -Force
           }
-          $binaries = $dlls + $x86Assets + @("colemak-hangul-win-cli.exe")
+          foreach ($kd in $kbdDlls) {
+              $stem = [IO.Path]::GetFileNameWithoutExtension($kd)
+              $kx64 = "target\kbd\x64\$kd"
+              $kw64 = "target\kbd\wow64\$kd"
+              if (-not (Test-Path -LiteralPath $kx64)) { throw "Missing $kx64" }
+              if (-not (Test-Path -LiteralPath $kw64)) { throw "Missing $kw64" }
+              Copy-Item -LiteralPath $kx64 -Destination (Join-Path $dist "$stem-x64.dll") -Force
+              Copy-Item -LiteralPath $kw64 -Destination (Join-Path $dist "$stem-wow64.dll") -Force
+              Copy-Item -LiteralPath $kx64 -Destination (Join-Path $bundleDir "kbd\x64\$kd") -Force
+              Copy-Item -LiteralPath $kw64 -Destination (Join-Path $bundleDir "kbd\wow64\$kd") -Force
+          }
+          $binaries = $dlls + $x86Assets + $kbdX64Assets + $kbdWow64Assets + @("colemak-hangul-win-cli.exe")
 
           foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
               Copy-Item -LiteralPath (Join-Path "scripts" $s) -Destination (Join-Path $bundleDir "scripts\$s") -Force

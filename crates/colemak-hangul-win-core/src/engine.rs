@@ -9,6 +9,7 @@ pub const VK_RMENU: u16 = 0xA5;
 pub const SC_BACKSPACE: u16 = 0x0e;
 pub const SC_LSHIFT: u16 = 0x2a;
 pub const SC_RSHIFT: u16 = 0x36;
+pub const SC_SPACE: u16 = 0x39;
 pub const SC_CAPSLOCK: u16 = 0x3a;
 pub const SC_HANGUL: u16 = 0x72;
 pub const SC_RALT: u16 = 0xe038;
@@ -141,6 +142,9 @@ impl InputEngine {
         if mods.ctrl || mods.alt || mods.win {
             return false;
         }
+        if scancode == SC_SPACE && self.hangul.is_composing() {
+            return true;
+        }
         if Self::is_shift_key(scancode, vk) {
             return self.hangul.is_composing();
         }
@@ -198,6 +202,22 @@ impl InputEngine {
                 committed: flushed.into_iter().collect(),
                 composing: None,
                 consumed: false,
+                pass_backspace: false,
+            };
+        }
+
+        // Consume Space while composing so classic Win32 Edit controls (e.g. KakaoTalk
+        // login email box) cannot receive WM_CHAR(' ') before the Hangul syllable commits.
+        if scancode == SC_SPACE && self.hangul.is_composing() {
+            let mut committed = String::new();
+            if let Some(flushed) = self.hangul.flush() {
+                committed.push(flushed);
+            }
+            committed.push(' ');
+            return KeyAction {
+                committed,
+                composing: None,
+                consumed: true,
                 pass_backspace: false,
             };
         }
@@ -558,5 +578,42 @@ mod tests {
         engine.set_mode(InputMode::Hangul);
         assert!(!engine.will_handle_key_down(SC_RSHIFT, VK_RSHIFT, shift));
         assert!(!engine.on_key_down(SC_RSHIFT, VK_RSHIFT, shift).consumed);
+    }
+
+    #[test]
+    fn space_while_composing_commits_hangul_then_space() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        engine.set_mode(InputMode::Hangul);
+        let none = Modifiers::default();
+
+        // Not composing: Space passes through.
+        assert!(!engine.will_handle_key_down(SC_SPACE, 0x20, none));
+        assert!(!engine.on_key_down(SC_SPACE, 0x20, none).consumed);
+
+        // Compose '한' then press Space -> commits "한 " atomically.
+        for code in ["KeyG", "KeyK", "KeyS"] {
+            engine.on_key_down(sc(code), 0, none);
+        }
+        assert_eq!(engine.composing(), Some('한'));
+        assert!(engine.will_handle_key_down(SC_SPACE, 0x20, none));
+        let act = engine.on_key_down(SC_SPACE, 0x20, none);
+        assert!(act.consumed);
+        assert_eq!(act.committed, "한 ");
+        assert_eq!(act.composing, None);
+        assert_eq!(engine.composing(), None);
+
+        // Win+Space / Ctrl+Space while composing must pass through to OS/app.
+        engine.on_key_down(sc("KeyG"), 0, none);
+        assert_eq!(engine.composing(), Some('ㅎ'));
+        let win = Modifiers {
+            win: true,
+            ..Modifiers::default()
+        };
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        assert!(!engine.will_handle_key_down(SC_SPACE, 0x20, win));
+        assert!(!engine.will_handle_key_down(SC_SPACE, 0x20, ctrl));
     }
 }

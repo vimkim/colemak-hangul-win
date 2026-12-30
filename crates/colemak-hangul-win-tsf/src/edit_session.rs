@@ -38,14 +38,34 @@ impl CommitAndComposeEditSession {
     }
 }
 
-unsafe fn set_caret_end(context: &ITfContext, ec: u32, range: ITfRange) -> Result<()> {
+unsafe fn set_caret_end(context: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
     unsafe {
-        range.Collapse(ec, TF_ANCHOR_END)?;
+        let sel_range = range.Clone()?;
+        sel_range.Collapse(ec, TF_ANCHOR_END)?;
         let mut sel = TF_SELECTION {
-            range: ManuallyDrop::new(Some(range)),
+            range: ManuallyDrop::new(Some(sel_range)),
             style: TF_SELECTIONSTYLE {
                 ase: TF_AE_NONE,
                 fInterimChar: false.into(),
+            },
+        };
+        let res = context.SetSelection(ec, std::slice::from_ref(&sel));
+        // Always release the COM range handle wrapped in ManuallyDrop.
+        ManuallyDrop::drop(&mut sel.range);
+        res
+    }
+}
+
+/// Marks the active 1-character Hangul syllable as an interim character selection so
+/// RichEdit / CUAS hosts (e.g. KakaoTalk) update final consonants (받침) in place.
+unsafe fn set_interim_selection(context: &ITfContext, ec: u32, range: &ITfRange) -> Result<()> {
+    unsafe {
+        let sel_range = range.Clone()?;
+        let mut sel = TF_SELECTION {
+            range: ManuallyDrop::new(Some(sel_range)),
+            style: TF_SELECTIONSTYLE {
+                ase: TF_AE_NONE,
+                fInterimChar: true.into(),
             },
         };
         let res = context.SetSelection(ec, std::slice::from_ref(&sel));
@@ -66,7 +86,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                 unsafe {
                     range.SetText(ec, 0, &committed_utf16)?;
                     comp.EndComposition(ec)?;
-                    set_caret_end(&self.context, ec, range)?;
+                    set_caret_end(&self.context, ec, &range)?;
                 }
             } else {
                 let insert: ITfInsertAtSelection = self.context.cast()?;
@@ -77,7 +97,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                         &committed_utf16,
                     )?
                 };
-                unsafe { set_caret_end(&self.context, ec, range)? };
+                unsafe { set_caret_end(&self.context, ec, &range)? };
             }
         }
 
@@ -88,7 +108,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                 let range = unsafe { existing.GetRange()? };
                 unsafe {
                     range.SetText(ec, 0, comp_utf16)?;
-                    set_caret_end(&self.context, ec, range)?;
+                    set_interim_selection(&self.context, ec, &range)?;
                 }
                 existing
             } else {
@@ -100,7 +120,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                 let comp_range = unsafe { new_comp.GetRange()? };
                 unsafe {
                     comp_range.SetText(ec, 0, comp_utf16)?;
-                    set_caret_end(&self.context, ec, comp_range)?;
+                    set_interim_selection(&self.context, ec, &comp_range)?;
                 }
                 new_comp
             };
@@ -110,7 +130,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
             unsafe {
                 range.SetText(ec, 0, &[])?;
                 existing.EndComposition(ec)?;
-                set_caret_end(&self.context, ec, range)?;
+                set_caret_end(&self.context, ec, &range)?;
             }
             self.composition_slot.borrow_mut().0 = None;
         } else {

@@ -182,6 +182,13 @@ impl ColemakHangulWinTextService_Impl {
         .into();
         unsafe {
             match context.RequestEditSession(client_id, &session, TF_ES_SYNC | TF_ES_READWRITE) {
+                Ok(hr) if hr == TF_E_SYNCHRONOUS => {
+                    let _ = context.RequestEditSession(
+                        client_id,
+                        &session,
+                        TF_ES_ASYNC | TF_ES_READWRITE,
+                    )?;
+                }
                 Ok(_) => {}
                 Err(e) if e.code() == TF_E_SYNCHRONOUS => {
                     let _ = context.RequestEditSession(
