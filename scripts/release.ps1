@@ -44,13 +44,14 @@ try {
     }
     $tag = "v$ver"
     $zipName = "colemak-hangul-win-$tag-x86_64-pc-windows-msvc.zip"
-    $binaries = @(
+    $dlls = @(
         "colemakp_capslock_unmapped.dll",
         "colemak_capslock_unmapped.dll",
         "colemakp_capslock_to_backspace.dll",
-        "colemak_capslock_to_backspace.dll",
-        "colemak-hangul-win-cli.exe"
+        "colemak_capslock_to_backspace.dll"
     )
+    $x86Assets = $dlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x86.dll" }
+    $binaries = $dlls + $x86Assets + @("colemak-hangul-win-cli.exe")
     $stageDir = Join-Path $repoRoot "target\release-stage\$tag"
     $mode = if ($Local) { "local-gh" } else { "ci-tag" }
 
@@ -94,7 +95,7 @@ try {
         Write-Host "gh on PATH  : $hasGh"
         if ($Local) {
             Write-Host "Stage dir   : $stageDir"
-            Write-Host "Assets (7)  :"
+            Write-Host "Assets (11) :"
             foreach ($b in $binaries) { Write-Host "  - $b" }
             Write-Host "  - $zipName"
             Write-Host "  - SHA256SUMS.txt"
@@ -104,7 +105,8 @@ try {
                 Write-Host "  cargo clippy --workspace --all-targets -- -D warnings"
             }
             Write-Host "  cargo build --workspace --release"
-            Write-Host "  gh release create/upload $tag <7 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
+            Write-Host "  cargo build --release --target i686-pc-windows-msvc -p <4 variants>"
+            Write-Host "  gh release create/upload $tag <11 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
         } else {
             Write-Host "Commands    :"
             if (-not $SkipChecks) {
@@ -137,6 +139,8 @@ try {
 
     & cargo build --workspace --release
     if ($LASTEXITCODE -ne 0) { throw "cargo build --workspace --release failed with exit code $LASTEXITCODE" }
+    & cargo build --release --target i686-pc-windows-msvc -p colemakp-capslock-unmapped -p colemak-capslock-unmapped -p colemakp-capslock-to-backspace -p colemak-capslock-to-backspace
+    if ($LASTEXITCODE -ne 0) { throw "cargo build (i686 WOW64) failed with exit code $LASTEXITCODE" }
 
     if (Test-Path -LiteralPath $stageDir) {
         Remove-Item -LiteralPath $stageDir -Recurse -Force
@@ -144,14 +148,24 @@ try {
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
     $bundleDir = Join-Path $stageDir "bundle"
     New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "scripts") | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "x86") | Out-Null
 
-    foreach ($bin in $binaries) {
+    foreach ($bin in ($dlls + @("colemak-hangul-win-cli.exe"))) {
         $src = Join-Path $repoRoot "target\release\$bin"
         if (-not (Test-Path -LiteralPath $src)) {
             throw "Built artifact not found: $src"
         }
         Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir $bin) -Force
         Copy-Item -LiteralPath $src -Destination (Join-Path $bundleDir $bin) -Force
+    }
+    foreach ($dll in $dlls) {
+        $x86Src = Join-Path $repoRoot "target\i686-pc-windows-msvc\release\$dll"
+        if (-not (Test-Path -LiteralPath $x86Src)) {
+            throw "Built x86 artifact not found: $x86Src"
+        }
+        $x86Asset = "$([IO.Path]::GetFileNameWithoutExtension($dll))-x86.dll"
+        Copy-Item -LiteralPath $x86Src -Destination (Join-Path $stageDir $x86Asset) -Force
+        Copy-Item -LiteralPath $x86Src -Destination (Join-Path $bundleDir "x86\$dll") -Force
     }
     foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\$s") -Destination (Join-Path $bundleDir "scripts\$s") -Force

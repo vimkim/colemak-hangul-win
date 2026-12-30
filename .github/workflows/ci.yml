@@ -20,6 +20,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: i686-pc-windows-msvc
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -30,8 +31,12 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build release workspace
-        run: cargo build --workspace --release
+      - name: Build release workspace (x64 and x86/WOW64)
+        run: |
+          cargo build --workspace --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --target i686-pc-windows-msvc -p colemakp-capslock-unmapped -p colemak-capslock-unmapped -p colemakp-capslock-to-backspace -p colemak-capslock-to-backspace
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify DLL PE exports
         run: |
@@ -95,6 +100,10 @@ jobs:
               "target/release/colemak_capslock_unmapped.dll",
               "target/release/colemakp_capslock_to_backspace.dll",
               "target/release/colemak_capslock_to_backspace.dll",
+              "target/i686-pc-windows-msvc/release/colemakp_capslock_unmapped.dll",
+              "target/i686-pc-windows-msvc/release/colemak_capslock_unmapped.dll",
+              "target/i686-pc-windows-msvc/release/colemakp_capslock_to_backspace.dll",
+              "target/i686-pc-windows-msvc/release/colemak_capslock_to_backspace.dll",
           ]
           failed = False
           for dll in dlls:

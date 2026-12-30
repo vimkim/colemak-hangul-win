@@ -56,7 +56,7 @@ jobs:
               $assetCountRaw = & gh release view $tag --json assets --jq '.assets | length' 2>$null
               $viewExit = $LASTEXITCODE
               $global:LASTEXITCODE = 0
-              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 6)) {
+              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 10)) {
                   Write-Host "Release $tag already has $assetCountRaw assets; skipping duplicate CI build for push trigger."
                   $skip = "true"
               }
@@ -68,6 +68,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: i686-pc-windows-msvc
 
       - name: Cache Cargo artifacts
         if: steps.meta.outputs.skip != 'true'
@@ -81,6 +82,8 @@ jobs:
           cargo clippy --workspace --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --workspace --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --target i686-pc-windows-msvc -p colemakp-capslock-unmapped -p colemak-capslock-unmapped -p colemakp-capslock-to-backspace -p colemak-capslock-to-backspace
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify DLL PE exports
@@ -146,6 +149,10 @@ jobs:
               "target/release/colemak_capslock_unmapped.dll",
               "target/release/colemakp_capslock_to_backspace.dll",
               "target/release/colemak_capslock_to_backspace.dll",
+              "target/i686-pc-windows-msvc/release/colemakp_capslock_unmapped.dll",
+              "target/i686-pc-windows-msvc/release/colemak_capslock_unmapped.dll",
+              "target/i686-pc-windows-msvc/release/colemakp_capslock_to_backspace.dll",
+              "target/i686-pc-windows-msvc/release/colemak_capslock_to_backspace.dll",
           ]
           failed = False
           for dll in dlls:
@@ -176,6 +183,7 @@ jobs:
           $bundleDir = Join-Path $dist "bundle"
           New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
           New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "scripts") | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "x86") | Out-Null
 
           $dlls = @(
               "colemakp_capslock_unmapped.dll",
@@ -183,8 +191,8 @@ jobs:
               "colemakp_capslock_to_backspace.dll",
               "colemak_capslock_to_backspace.dll"
           )
-          $binaries = $dlls + @("colemak-hangul-win-cli.exe")
-          foreach ($bin in $binaries) {
+          $x86Assets = $dlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x86.dll" }
+          foreach ($bin in ($dlls + @("colemak-hangul-win-cli.exe"))) {
               $src = Join-Path "target\release" $bin
               if (-not (Test-Path -LiteralPath $src)) {
                   throw "Missing built artifact: $src"
@@ -192,6 +200,16 @@ jobs:
               Copy-Item -LiteralPath $src -Destination (Join-Path $dist $bin) -Force
               Copy-Item -LiteralPath $src -Destination (Join-Path $bundleDir $bin) -Force
           }
+          foreach ($dll in $dlls) {
+              $x86Src = Join-Path "target\i686-pc-windows-msvc\release" $dll
+              if (-not (Test-Path -LiteralPath $x86Src)) {
+                  throw "Missing built x86 artifact: $x86Src"
+              }
+              $x86Asset = "$([IO.Path]::GetFileNameWithoutExtension($dll))-x86.dll"
+              Copy-Item -LiteralPath $x86Src -Destination (Join-Path $dist $x86Asset) -Force
+              Copy-Item -LiteralPath $x86Src -Destination (Join-Path $bundleDir "x86\$dll") -Force
+          }
+          $binaries = $dlls + $x86Assets + @("colemak-hangul-win-cli.exe")
 
           foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
               Copy-Item -LiteralPath (Join-Path "scripts" $s) -Destination (Join-Path $bundleDir "scripts\$s") -Force

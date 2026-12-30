@@ -4,6 +4,7 @@ param(
     [string]$Tag,
     [string]$Repo,
     [string]$InstallDir,
+    [switch]$SkipWow64,
     [switch]$SkipUserTip,
     [switch]$NoVerifyChecksum,
     [switch]$DryRun,
@@ -65,6 +66,7 @@ Options:
   -Tag <tag>            Release tag or 'latest' (env: COLEMAK_HANGUL_WIN_TAG).
   -Repo <owner/name>    GitHub repository slug (env: COLEMAK_HANGUL_WIN_REPO).
   -InstallDir <path>    Install directory (env: COLEMAK_HANGUL_WIN_INSTALL_DIR).
+  -SkipWow64            Skip installing/registering the 32-bit (x86/WOW64) DLL.
   -SkipUserTip          Do not add the InputMethodTip to the current user's ko language list.
   -NoVerifyChecksum     Skip SHA256SUMS.txt verification.
   -DryRun               Print resolved download URLs and install target without downloading.
@@ -83,19 +85,28 @@ $baseUrl = if ($Tag -eq "latest") {
 } else {
     "https://github.com/$Repo/releases/download/$Tag"
 }
+$dllStem = [IO.Path]::GetFileNameWithoutExtension($meta.Dll)
+$x86DllAsset = "$dllStem-x86.dll"
 $dllUrl = "$baseUrl/$($meta.Dll)"
+$x86DllUrl = "$baseUrl/$x86DllAsset"
 $sumsUrl = "$baseUrl/SHA256SUMS.txt"
 $tip = "0412:$($meta.Clsid)$($meta.ProfileGuid)"
 $installedDll = Join-Path $InstallDir $meta.Dll
+$installedX86Dll = Join-Path (Join-Path $InstallDir "x86") $meta.Dll
+$sys32Regsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
+$sysWow64Regsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
+$wantsX86 = (-not $SkipWow64) -and (Test-Path -LiteralPath $sysWow64Regsvr)
 
 if ($DryRun) {
     Write-Host "=== Remote Release Install DryRun ==="
     Write-Host "Variant      : $Variant"
     Write-Host "Display name : $($meta.DisplayName)"
     Write-Host "Tag          : $Tag"
-    Write-Host "DLL URL      : $dllUrl"
+    Write-Host "DLL URL (x64): $dllUrl"
+    Write-Host "DLL URL (x86): $(if ($wantsX86) { $x86DllUrl } else { '(skipped)' })"
     Write-Host "Checksum URL : $sumsUrl (verify: $(-not $NoVerifyChecksum))"
-    Write-Host "Install path : $installedDll"
+    Write-Host "Install (x64): $installedDll"
+    Write-Host "Install (x86): $(if ($wantsX86) { $installedX86Dll } else { '(skipped)' })"
     Write-Host "User TIP     : $tip (add: $(-not $SkipUserTip))"
     exit 0
 }
@@ -112,33 +123,48 @@ try {
     Write-Host "Downloading $($meta.Dll) from $dllUrl..."
     Invoke-WebRequest -Uri $dllUrl -OutFile $downloadedDll -UseBasicParsing
 
+    $checksums = @{}
     if (-not $NoVerifyChecksum) {
         $sumsPath = Join-Path $stageDir "SHA256SUMS.txt"
         Write-Host "Downloading checksums from $sumsUrl..."
         Invoke-WebRequest -Uri $sumsUrl -OutFile $sumsPath -UseBasicParsing
 
-        $expectedHash = $null
         foreach ($line in (Get-Content -LiteralPath $sumsPath)) {
             if ($line -match '^\s*([0-9A-Fa-f]{64})\s+\*?(.+?)\s*$') {
-                $hashCandidate = $Matches[1].ToLowerInvariant()
-                $fileCandidate = $Matches[2].Trim()
-                if ($fileCandidate -eq $meta.Dll) {
-                    $expectedHash = $hashCandidate
-                    break
-                }
+                $checksums[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
             }
         }
-        if (-not $expectedHash) {
+        if (-not $checksums.ContainsKey($meta.Dll)) {
             throw "Checksum entry for '$($meta.Dll)' not found in $sumsUrl"
         }
         $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $downloadedDll).Hash.ToLowerInvariant()
-        if ($actualHash -ne $expectedHash) {
-            throw "SHA256 mismatch for '$($meta.Dll)': expected $expectedHash, got $actualHash"
+        if ($actualHash -ne $checksums[$meta.Dll]) {
+            throw "SHA256 mismatch for '$($meta.Dll)': expected $($checksums[$meta.Dll]), got $actualHash"
         }
-        Write-Host "SHA256 verified: $actualHash"
+        Write-Host "SHA256 verified (x64): $actualHash"
     }
 
     Unblock-File -LiteralPath $downloadedDll -ErrorAction SilentlyContinue
+
+    $downloadedX86Dll = ""
+    if ($wantsX86) {
+        if ($NoVerifyChecksum -or $checksums.ContainsKey($x86DllAsset)) {
+            $candidateX86 = Join-Path $stageDir $x86DllAsset
+            Write-Host "Downloading $x86DllAsset from $x86DllUrl..."
+            Invoke-WebRequest -Uri $x86DllUrl -OutFile $candidateX86 -UseBasicParsing
+            if (-not $NoVerifyChecksum) {
+                $actualX86Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $candidateX86).Hash.ToLowerInvariant()
+                if ($actualX86Hash -ne $checksums[$x86DllAsset]) {
+                    throw "SHA256 mismatch for '$x86DllAsset': expected $($checksums[$x86DllAsset]), got $actualX86Hash"
+                }
+                Write-Host "SHA256 verified (x86/WOW64): $actualX86Hash"
+            }
+            Unblock-File -LiteralPath $candidateX86 -ErrorAction SilentlyContinue
+            $downloadedX86Dll = $candidateX86
+        } else {
+            Write-Warning "Release '$Tag' does not include '$x86DllAsset'; installing x64 only (32-bit WOW64 apps require v0.3.0+)."
+        }
+    }
 
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -152,30 +178,49 @@ param(
     [Parameter(Mandatory = $true)][string]$SourceDll,
     [Parameter(Mandatory = $true)][string]$InstallDir,
     [Parameter(Mandatory = $true)][string]$DllName,
-    [Parameter(Mandatory = $true)][string]$DisplayName
+    [Parameter(Mandatory = $true)][string]$DisplayName,
+    [string]$SourceX86Dll = ""
 )
 $ErrorActionPreference = "Stop"
-New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-$installedDll = Join-Path $InstallDir $DllName
-Get-ChildItem -LiteralPath $InstallDir -Filter "$DllName.old.*" -ErrorAction SilentlyContinue | ForEach-Object {
-    Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-}
-try {
-    Copy-Item -LiteralPath $SourceDll -Destination $installedDll -Force -ErrorAction Stop
-} catch {
-    if (Test-Path -LiteralPath $installedDll) {
-        $backup = "$installedDll.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
-        Move-Item -LiteralPath $installedDll -Destination $backup -Force
-        Copy-Item -LiteralPath $SourceDll -Destination $installedDll -Force -ErrorAction Stop
-    } else {
-        throw
+
+function Install-And-RegisterDll {
+    param(
+        [string]$Source,
+        [string]$Destination,
+        [string]$RegsvrExe,
+        [string]$Label
+    )
+    $destDir = Split-Path -Parent $Destination
+    $leaf = Split-Path -Leaf $Destination
+    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    Get-ChildItem -LiteralPath $destDir -Filter "$leaf.old.*" -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
     }
+    try {
+        Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
+    } catch {
+        if (Test-Path -LiteralPath $Destination) {
+            $backup = "$Destination.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+            Move-Item -LiteralPath $Destination -Destination $backup -Force
+            Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
+        } else {
+            throw
+        }
+    }
+    $proc = Start-Process -FilePath $RegsvrExe -ArgumentList @("/s", "`"$Destination`"") -Wait -PassThru
+    if ($proc.ExitCode -ne 0) {
+        throw "$RegsvrExe failed for '$Destination' with exit code $($proc.ExitCode) (0x$($proc.ExitCode.ToString('X8')))"
+    }
+    Write-Host "Registered $Label ($Destination)"
 }
-$proc = Start-Process -FilePath "regsvr32.exe" -ArgumentList @("/s", "`"$installedDll`"") -Wait -PassThru
-if ($proc.ExitCode -ne 0) {
-    throw "regsvr32 failed for '$installedDll' with exit code $($proc.ExitCode) (0x$($proc.ExitCode.ToString('X8')))"
+
+$sys32Regsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
+$sysWow64Regsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
+Install-And-RegisterDll -Source $SourceDll -Destination (Join-Path $InstallDir $DllName) -RegsvrExe $sys32Regsvr -Label "$DisplayName [x64]"
+if ($SourceX86Dll -and (Test-Path -LiteralPath $SourceX86Dll) -and (Test-Path -LiteralPath $sysWow64Regsvr)) {
+    $x86Dest = Join-Path (Join-Path $InstallDir "x86") $DllName
+    Install-And-RegisterDll -Source $SourceX86Dll -Destination $x86Dest -RegsvrExe $sysWow64Regsvr -Label "$DisplayName [x86/WOW64]"
 }
-Write-Host "Registered $DisplayName ($installedDll)"
 '@
         Set-Content -LiteralPath $helperPath -Value $helperScript -Encoding UTF8
 
@@ -190,32 +235,50 @@ Write-Host "Registered $DisplayName ($installedDll)"
             "-DllName", "`"$($meta.Dll)`"",
             "-DisplayName", "`"$($meta.DisplayName)`""
         )
+        if ($downloadedX86Dll) {
+            $argList += @("-SourceX86Dll", "`"$downloadedX86Dll`"")
+        }
         Write-Host "Requesting elevation to install and register $($meta.DisplayName)..."
         $elevated = Start-Process -FilePath $pwshExe -Verb RunAs -Wait -PassThru -ArgumentList $argList
         if ($elevated.ExitCode -ne 0) {
             throw "Elevated install failed with exit code $($elevated.ExitCode)"
         }
     } else {
-        New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-        Get-ChildItem -LiteralPath $InstallDir -Filter "$($meta.Dll).old.*" -ErrorAction SilentlyContinue | ForEach-Object {
-            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-        }
-        try {
-            Copy-Item -LiteralPath $downloadedDll -Destination $installedDll -Force -ErrorAction Stop
-        } catch {
-            if (Test-Path -LiteralPath $installedDll) {
-                $backup = "$installedDll.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
-                Move-Item -LiteralPath $installedDll -Destination $backup -Force
-                Copy-Item -LiteralPath $downloadedDll -Destination $installedDll -Force -ErrorAction Stop
-            } else {
-                throw
+        function Install-And-RegisterDll {
+            param(
+                [string]$Source,
+                [string]$Destination,
+                [string]$RegsvrExe,
+                [string]$Label
+            )
+            $destDir = Split-Path -Parent $Destination
+            $leaf = Split-Path -Leaf $Destination
+            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+            Get-ChildItem -LiteralPath $destDir -Filter "$leaf.old.*" -ErrorAction SilentlyContinue | ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
             }
+            try {
+                Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
+            } catch {
+                if (Test-Path -LiteralPath $Destination) {
+                    $backup = "$Destination.old.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())"
+                    Move-Item -LiteralPath $Destination -Destination $backup -Force
+                    Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
+                } else {
+                    throw
+                }
+            }
+            $proc = Start-Process -FilePath $RegsvrExe -ArgumentList @("/s", "`"$Destination`"") -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+                throw "$RegsvrExe failed for '$Destination' with exit code $($proc.ExitCode) (0x$($proc.ExitCode.ToString('X8')))"
+            }
+            Write-Host "Registered $Label ($Destination)"
         }
-        $proc = Start-Process -FilePath "regsvr32.exe" -ArgumentList @("/s", "`"$installedDll`"") -Wait -PassThru
-        if ($proc.ExitCode -ne 0) {
-            throw "regsvr32 failed for '$installedDll' with exit code $($proc.ExitCode) (0x$($proc.ExitCode.ToString('X8')))"
+
+        Install-And-RegisterDll -Source $downloadedDll -Destination $installedDll -RegsvrExe $sys32Regsvr -Label "$($meta.DisplayName) [x64]"
+        if ($downloadedX86Dll) {
+            Install-And-RegisterDll -Source $downloadedX86Dll -Destination $installedX86Dll -RegsvrExe $sysWow64Regsvr -Label "$($meta.DisplayName) [x86/WOW64]"
         }
-        Write-Host "Registered $($meta.DisplayName) ($installedDll)"
     }
 
     if (-not $SkipUserTip) {

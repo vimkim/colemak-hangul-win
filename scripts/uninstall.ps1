@@ -67,8 +67,15 @@ $needsElevation = $false
 foreach ($name in $targets) {
     $meta = $VariantMeta[$name]
     $installedDll = Join-Path $InstallDir $meta.Dll
-    $clsidReg = "Registry::HKEY_CLASSES_ROOT\CLSID\$($meta.Clsid)"
-    if ((Test-Path -LiteralPath $installedDll) -or (Test-Path -LiteralPath $clsidReg)) {
+    $installedX86Dll = Join-Path (Join-Path $InstallDir "x86") $meta.Dll
+    $clsidReg64 = "HKLM:\SOFTWARE\Classes\CLSID\$($meta.Clsid)"
+    $clsidReg32 = "HKLM:\SOFTWARE\WOW6432Node\Classes\CLSID\$($meta.Clsid)"
+    if (
+        (Test-Path -LiteralPath $installedDll) -or
+        (Test-Path -LiteralPath $installedX86Dll) -or
+        (Test-Path -LiteralPath $clsidReg64) -or
+        (Test-Path -LiteralPath $clsidReg32)
+    ) {
         $needsElevation = $true
         break
     }
@@ -105,21 +112,28 @@ if (-not $isAdmin) {
     exit 0
 }
 
+$sys32Regsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
+$sysWow64Regsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
+
 foreach ($name in $targets) {
     $meta = $VariantMeta[$name]
-    $installedDll = Join-Path $InstallDir $meta.Dll
-    if (Test-Path -LiteralPath $installedDll) {
-        $proc = Start-Process -FilePath "regsvr32.exe" -ArgumentList @("/u", "/s", "`"$installedDll`"") -Wait -PassThru
-        if ($proc.ExitCode -ne 0) {
-            throw "regsvr32 /u failed for '$installedDll' with exit code $($proc.ExitCode)"
+    foreach ($entry in @(
+        @{ Path = (Join-Path $InstallDir $meta.Dll); Regsvr = $sys32Regsvr; Label = "x64" },
+        @{ Path = (Join-Path (Join-Path $InstallDir "x86") $meta.Dll); Regsvr = $sysWow64Regsvr; Label = "x86/WOW64" }
+    )) {
+        if ((Test-Path -LiteralPath $entry.Path) -and (Test-Path -LiteralPath $entry.Regsvr)) {
+            $proc = Start-Process -FilePath $entry.Regsvr -ArgumentList @("/u", "/s", "`"$($entry.Path)`"") -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+                throw "$($entry.Regsvr) /u failed for '$($entry.Path)' with exit code $($proc.ExitCode)"
+            }
+            try {
+                Remove-Item -LiteralPath $entry.Path -Force
+                Write-Host "Unregistered and removed [$($entry.Label)] $($entry.Path)"
+            } catch {
+                Write-Warning "Unregistered [$($entry.Label)] $($entry.Path), but the file is still in use by running apps; delete it after signing out."
+            }
+        } else {
+            Write-Host "DLL not present [$($entry.Label)] at $($entry.Path)"
         }
-        try {
-            Remove-Item -LiteralPath $installedDll -Force
-            Write-Host "Unregistered and removed $installedDll"
-        } catch {
-            Write-Warning "Unregistered $installedDll, but the file is still in use by running apps; delete it after signing out."
-        }
-    } else {
-        Write-Host "DLL not present at $installedDll"
     }
 }
