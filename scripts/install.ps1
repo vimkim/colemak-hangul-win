@@ -111,7 +111,8 @@ if (-not $SkipUserTip) {
     $langs = Get-WinUserLanguageList
     $ko = $langs | Where-Object { $_.LanguageTag -eq "ko" } | Select-Object -First 1
     if (-not $ko) {
-        $ko = New-WinUserLanguageList -Language "ko" | Select-Object -First 1
+        $newKo = New-WinUserLanguageList -Language "ko"
+        $ko = $newKo[0]
         $langs.Add($ko)
     }
     if ($ko.InputMethodTips -notcontains $tip) {

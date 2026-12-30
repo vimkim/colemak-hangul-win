@@ -1,11 +1,5 @@
 [CmdletBinding()]
 param(
-    [ValidateSet(
-        "colemakp-capslock-unmapped",
-        "colemak-capslock-unmapped",
-        "colemakp-capslock-to-backspace",
-        "colemak-capslock-to-backspace"
-    )]
     [string]$Variant,
     [string]$Tag,
     [string]$Repo,
@@ -228,7 +222,8 @@ Write-Host "Registered $DisplayName ($installedDll)"
         $langs = Get-WinUserLanguageList
         $ko = $langs | Where-Object { $_.LanguageTag -eq "ko" } | Select-Object -First 1
         if (-not $ko) {
-            $ko = New-WinUserLanguageList -Language "ko" | Select-Object -First 1
+            $newKo = New-WinUserLanguageList -Language "ko"
+            $ko = $newKo[0]
             $langs.Add($ko)
         }
         if ($ko.InputMethodTips -notcontains $tip) {
