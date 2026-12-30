@@ -16,6 +16,12 @@ const SPEC: VariantSpec = VariantSpec {
         0x4d6c,
         [0xa2, 0x51, 0x7e, 0x0b, 0x4f, 0x8d, 0x62, 0x32],
     ),
+    display_attr_guid: GUID::from_values(
+        0x9c4e_7f2a,
+        0x3b18,
+        0x4d6c,
+        [0xa2, 0x51, 0x7e, 0x0b, 0x4f, 0x8d, 0x62, 0x42],
+    ),
     display_name: "Colemakp Hangul",
     config: EngineConfig {
         profile: Profile::Colemakp,

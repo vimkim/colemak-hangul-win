@@ -1,4 +1,5 @@
 pub mod class_factory;
+pub mod display_attr;
 pub mod edit_session;
 pub mod langbar;
 pub mod register;

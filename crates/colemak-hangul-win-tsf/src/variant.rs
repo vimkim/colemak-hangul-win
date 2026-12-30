@@ -10,6 +10,7 @@ pub struct VariantSpec {
     pub clsid: GUID,
     pub clsid_str: &'static str,
     pub profile_guid: GUID,
+    pub display_attr_guid: GUID,
     pub display_name: &'static str,
     pub config: EngineConfig,
 }

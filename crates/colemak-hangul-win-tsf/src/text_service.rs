@@ -3,20 +3,26 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use colemak_hangul_win_core::{InputEngine, Modifiers};
-use windows::Win32::Foundation::{FALSE, LPARAM, TRUE, WPARAM};
+use windows::Win32::Foundation::{E_INVALIDARG, E_POINTER, FALSE, LPARAM, TRUE, WPARAM};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
     VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::TextServices::{
-    ITfComposition, ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfEditSession,
-    ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem,
-    ITfLangBarItemButton, ITfLangBarItemMgr,
-    ITfTextInputProcessor_Impl, ITfTextInputProcessorEx, ITfTextInputProcessorEx_Impl,
-    ITfThreadMgr, TF_E_SYNCHRONOUS, TF_ES_ASYNC, TF_ES_READWRITE, TF_ES_SYNC,
+    CLSID_TF_CategoryMgr, IEnumTfDisplayAttributeInfo, ITfCategoryMgr, ITfComposition,
+    ITfCompositionSink, ITfCompositionSink_Impl, ITfContext, ITfDisplayAttributeInfo,
+    ITfDisplayAttributeProvider, ITfDisplayAttributeProvider_Impl, ITfEditSession,
+    ITfKeyEventSink, ITfKeyEventSink_Impl, ITfKeystrokeMgr, ITfLangBarItem, ITfLangBarItemButton,
+    ITfLangBarItemMgr, ITfTextInputProcessor_Impl, ITfTextInputProcessorEx,
+    ITfTextInputProcessorEx_Impl, ITfThreadMgr, TF_E_SYNCHRONOUS, TF_ES_ASYNC, TF_ES_READWRITE,
+    TF_ES_SYNC,
 };
 use windows_core::{BOOL, ComObject, GUID, IUnknownImpl, Interface, Ref, Result, implement};
 
+use crate::display_attr::{
+    DisplayAttributeInfo, EnumDisplayAttributeInfo, clear_display_attribute,
+};
 use crate::edit_session::CommitAndComposeEditSession;
 use crate::langbar::LangBarButton;
 use crate::shortcut_hook;
@@ -29,6 +35,7 @@ pub struct CompositionSlot(pub Option<ITfComposition>);
 pub(crate) struct ServiceState {
     thread_mgr: Option<ITfThreadMgr>,
     client_id: u32,
+    display_attr_atom: Option<u32>,
     pub(crate) engine: InputEngine,
 }
 
@@ -37,12 +44,18 @@ impl ServiceState {
         Self {
             thread_mgr: None,
             client_id: 0,
+            display_attr_atom: None,
             engine: InputEngine::new(variant.config),
         }
     }
 }
 
-#[implement(ITfTextInputProcessorEx, ITfKeyEventSink, ITfCompositionSink)]
+#[implement(
+    ITfTextInputProcessorEx,
+    ITfKeyEventSink,
+    ITfCompositionSink,
+    ITfDisplayAttributeProvider
+)]
 pub struct ColemakHangulWinTextService {
     variant: &'static VariantSpec,
     state: Rc<RefCell<ServiceState>>,
@@ -132,10 +145,18 @@ impl ColemakHangulWinTextService_Impl {
         let sink: ITfKeyEventSink = self.to_interface();
         unsafe { keystroke_mgr.AdviseKeyEventSink(tid, &sink, true)? };
 
+        let display_attr_atom = unsafe {
+            CoCreateInstance::<_, ITfCategoryMgr>(&CLSID_TF_CategoryMgr, None, CLSCTX_INPROC_SERVER)
+                .and_then(|cat_mgr| cat_mgr.RegisterGUID(&self.variant.display_attr_guid))
+                .ok()
+                .filter(|&atom| atom != 0)
+        };
+
         {
             let mut st = self.state.borrow_mut();
             st.thread_mgr = Some(mgr.clone());
             st.client_id = tid;
+            st.display_attr_atom = display_attr_atom;
             st.engine.reset();
         }
 
@@ -170,12 +191,16 @@ impl ColemakHangulWinTextService_Impl {
         committed: String,
         composing: Option<char>,
     ) -> Result<()> {
-        let client_id = self.state.borrow().client_id;
+        let (client_id, display_attr_atom) = {
+            let st = self.state.borrow();
+            (st.client_id, st.display_attr_atom)
+        };
         let sink: ITfCompositionSink = self.to_interface();
         let session: ITfEditSession = CommitAndComposeEditSession::new(
             context.clone(),
             sink,
             Rc::clone(&self.composition),
+            display_attr_atom,
             committed,
             composing,
         )
@@ -219,6 +244,7 @@ impl ITfTextInputProcessor_Impl for ColemakHangulWinTextService_Impl {
             let mgr = st.thread_mgr.take();
             let id = st.client_id;
             st.client_id = 0;
+            st.display_attr_atom = None;
             (mgr, id)
         };
         self.composition.borrow_mut().0 = None;
@@ -368,13 +394,37 @@ impl ITfKeyEventSink_Impl for ColemakHangulWinTextService_Impl {
 impl ITfCompositionSink_Impl for ColemakHangulWinTextService_Impl {
     fn OnCompositionTerminated(
         &self,
-        _ecwrite: u32,
-        _pcomposition: Ref<'_, ITfComposition>,
+        ecwrite: u32,
+        pcomposition: Ref<'_, ITfComposition>,
     ) -> Result<()> {
         let _ = catch_unwind(AssertUnwindSafe(|| {
+            if let Ok(comp) = pcomposition.ok()
+                && let Ok(range) = unsafe { comp.GetRange() }
+                && let Ok(ctx) = unsafe { range.GetContext() }
+            {
+                unsafe { clear_display_attribute(&ctx, ecwrite, &range) };
+            }
             self.composition.borrow_mut().0 = None;
             self.state.borrow_mut().engine.reset();
         }));
         Ok(())
+    }
+}
+
+impl ITfDisplayAttributeProvider_Impl for ColemakHangulWinTextService_Impl {
+    fn EnumDisplayAttributeInfo(&self) -> Result<IEnumTfDisplayAttributeInfo> {
+        Ok(EnumDisplayAttributeInfo::new(self.variant.display_attr_guid).into())
+    }
+
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    fn GetDisplayAttributeInfo(&self, guid: *const GUID) -> Result<ITfDisplayAttributeInfo> {
+        if guid.is_null() {
+            return Err(E_POINTER.into());
+        }
+        if unsafe { *guid } == self.variant.display_attr_guid {
+            Ok(DisplayAttributeInfo::new(self.variant.display_attr_guid).into())
+        } else {
+            Err(E_INVALIDARG.into())
+        }
     }
 }

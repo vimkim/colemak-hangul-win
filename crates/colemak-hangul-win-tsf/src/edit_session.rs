@@ -9,6 +9,7 @@ use windows::Win32::UI::TextServices::{
 };
 use windows_core::{Interface, Result, implement};
 
+use crate::display_attr::{apply_display_attribute, clear_display_attribute};
 use crate::text_service::CompositionSlot;
 
 #[implement(ITfEditSession)]
@@ -16,6 +17,7 @@ pub struct CommitAndComposeEditSession {
     context: ITfContext,
     composition_sink: ITfCompositionSink,
     composition_slot: Rc<RefCell<CompositionSlot>>,
+    display_attr_atom: Option<u32>,
     committed: String,
     composing: Option<char>,
 }
@@ -25,6 +27,7 @@ impl CommitAndComposeEditSession {
         context: ITfContext,
         composition_sink: ITfCompositionSink,
         composition_slot: Rc<RefCell<CompositionSlot>>,
+        display_attr_atom: Option<u32>,
         committed: String,
         composing: Option<char>,
     ) -> Self {
@@ -32,6 +35,7 @@ impl CommitAndComposeEditSession {
             context,
             composition_sink,
             composition_slot,
+            display_attr_atom,
             committed,
             composing,
         }
@@ -85,6 +89,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                 let range = unsafe { comp.GetRange()? };
                 unsafe {
                     range.SetText(ec, 0, &committed_utf16)?;
+                    clear_display_attribute(&self.context, ec, &range);
                     comp.EndComposition(ec)?;
                     set_caret_end(&self.context, ec, &range)?;
                 }
@@ -108,6 +113,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                 let range = unsafe { existing.GetRange()? };
                 unsafe {
                     range.SetText(ec, 0, comp_utf16)?;
+                    apply_display_attribute(&self.context, ec, &range, self.display_attr_atom);
                     set_interim_selection(&self.context, ec, &range)?;
                 }
                 existing
@@ -120,6 +126,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
                 let comp_range = unsafe { new_comp.GetRange()? };
                 unsafe {
                     comp_range.SetText(ec, 0, comp_utf16)?;
+                    apply_display_attribute(&self.context, ec, &comp_range, self.display_attr_atom);
                     set_interim_selection(&self.context, ec, &comp_range)?;
                 }
                 new_comp
@@ -129,6 +136,7 @@ impl ITfEditSession_Impl for CommitAndComposeEditSession_Impl {
             let range = unsafe { existing.GetRange()? };
             unsafe {
                 range.SetText(ec, 0, &[])?;
+                clear_display_attribute(&self.context, ec, &range);
                 existing.EndComposition(ec)?;
                 set_caret_end(&self.context, ec, &range)?;
             }
