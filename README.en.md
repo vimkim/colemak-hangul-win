@@ -10,6 +10,14 @@
 
 Colemak Hangul Win is a native Windows TSF (Text Services Framework) IME written in Rust. It pairs Colemak or Colemakp English layouts with KS X 5002 Korean Dubeolsik input and `Right Alt` / Hangul-key switching across both 64-bit and 32-bit (WOW64) apps. It ships four immutable DLL variants so users install only what they want with no settings UI or cross-process state sync.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/demo-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/demo-light.gif">
+    <img src="./assets/readme/demo-light.gif" width="100%" alt="Colemakp Hangul demo: Korean Dubeolsik composition, inverted colemakp symbol ({) in Hangul mode, Right Alt toggle, and Colemakp English typing">
+  </picture>
+</p>
+
 ## How it works
 
 <p align="center">
@@ -166,7 +174,8 @@ scripts/
   release.ps1                            # Hybrid release helper (CI tag push or local gh upload)
   uninstall.ps1                          # Unregister, remove DLLs, and restore LayerDriver KOR
   ime-prune.ps1                          # Prune other IMEs and flush ghost layouts
-assets/readme/                           # Light/dark Pure SVGs and diagram source
+  generate-demo-gif.mjs                  # Generate light/dark README demo GIFs from spec & CLI
+assets/readme/                           # Light/dark Pure SVGs, demo GIFs, and diagram source
 ```
 
 Run lint checks before committing, or preview and cut a release:

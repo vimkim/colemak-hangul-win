@@ -10,6 +10,14 @@
 
 Colemak Hangul Win은 Rust로 작성한 네이티브 Windows TSF(Text Services Framework) 입력기입니다. Colemak / Colemakp 영문 배열과 KS X 5002 한글 두벌식, `Right Alt` 및 한영키 전환을 하나의 입력기 안에서 처리하며, 64비트와 32비트(WOW64) 앱을 모두 지원합니다. 설정 UI나 프로세스 간 상태 동기화 없이 원하는 조합만 등록할 수 있도록 4개의 불변 DLL 변형으로 배포합니다.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/demo-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/readme/demo-light.gif">
+    <img src="./assets/readme/demo-light.gif" width="100%" alt="Colemakp Hangul 데모: 두벌식 한글 조합, 한글 모드 기호 반전({), Right Alt 한영 전환, Colemakp 영문 입력">
+  </picture>
+</p>
+
 ## 동작 구조
 
 <p align="center">
@@ -166,7 +174,8 @@ scripts/
   release.ps1                            # Hybrid release helper (CI tag push or local gh upload)
   uninstall.ps1                          # Unregister, remove DLLs, and restore LayerDriver KOR
   ime-prune.ps1                          # Prune other IMEs and flush ghost layouts
-assets/readme/                           # Light/dark Pure SVGs and diagram source
+  generate-demo-gif.mjs                  # Generate light/dark README demo GIFs from spec & CLI
+assets/readme/                           # Light/dark Pure SVGs, demo GIFs, and diagram source
 ```
 
 커밋 전 린트를 실행하거나 릴리스를 미리보기 및 배포합니다.

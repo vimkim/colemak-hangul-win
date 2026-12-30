@@ -146,6 +146,11 @@ simulate:
 keymap:
     cargo run -q -p colemak-hangul-win-cli -- keymap --profile colemakp
 
+# Regenerate light and dark README demo GIFs from spec/colemakp.json and the CLI simulator
+[group('dev')]
+demo-gif:
+    node scripts/generate-demo-gif.mjs
+
 # Remove Cargo build artifacts
 [group('dev')]
 clean:
