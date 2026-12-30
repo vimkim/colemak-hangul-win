@@ -21,12 +21,19 @@ Colemak Hangul Win이 Windows 11에서 64비트/32비트 앱, 레거시 Win32 �
 
 최신 UWP/Chromium 앱과 달리, 카카오톡 채팅방·로그인 이메일 입력칸 같은 RichEdit/CUAS/Win32 Edit 호스트는 TSF 선택 영역 플래그와 동기 편집 세션 반환값, `Space` 처리 순서에 민감합니다 (`#6`, `v0.4.0`).
 
-### 2.1 조합 중 `fInterimChar` 선택 영역
+### 2.1 조합 중 `fInterimChar` 선택 영역 및 조합 표시(밑줄/블록)
 
 [`crates/colemak-hangul-win-tsf/src/edit_session.rs`](../crates/colemak-hangul-win-tsf/src/edit_session.rs)에서 조합 상태에 따라 선택 영역을 구분합니다.
 
 - **조합 중(`composing = Some(_)`)**: `set_interim_selection`이 조합 범위를 접지 않고 복제한 뒤 `TF_SELECTIONSTYLE { ase: TF_AE_NONE, fInterimChar: true.into() }`를 설정합니다. 이로써 CUAS 호스트가 현재 글자를 확정 전 조합 문자로 인식해 종성(받침) 결합이 끊기지 않습니다.
 - **확정/해제(`composing = None`)**: `set_caret_end`가 범위를 복제한 뒤 `Collapse(TF_ANCHOR_END)`와 `fInterimChar: false`로 캐럿을 조합 끝으로 이동합니다.
+
+[`crates/colemak-hangul-win-tsf/src/display_attr.rs`](../crates/colemak-hangul-win-tsf/src/display_attr.rs)는 `ITfDisplayAttributeProvider`(`TF_LS_DOT` 점선 밑줄)를 구현하고 조합 범위에 `GUID_PROP_ATTRIBUTE`를 함께 적용합니다. 다만 호스트마다 조합 표시 방식이 다릅니다.
+
+- **Chromium 기반 앱(VS Code, Chrome 등)**: 조합 밑줄을 렌더링합니다.
+- **RichEdit 호스트(Windows 11 메모장 등)**: `fInterimChar: true`를 우선 처리해 점선 밑줄 대신 한국어식 임시 문자 네모 블록/박스 형태로 표시할 수 있습니다(Microsoft 기본 한국어 IME와 동일한 동작).
+
+**설계 결정**: `fInterimChar`를 끄면 카카오톡 등 32비트 CUAS 호스트에서 종성(받침) 조합이 깨지며, `Notepad.exe` 같은 프로세스 이름별 예외 분기는 다른 RichEdit/레거시 Win32 앱의 회귀 위험과 유지보수 비용을 키웁니다. 따라서 모든 호스트에서 `fInterimChar: true`를 유지해 카카오톡/CUAS 호환성을 우선합니다.
 
 ### 2.2 `Ok(TF_E_SYNCHRONOUS)` 비동기 재시도
 
