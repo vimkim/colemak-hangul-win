@@ -133,7 +133,9 @@ fn cmd_simulate(args: &[String]) -> ExitCode {
             "CapsLock" => engine.on_key_down(SC_CAPSLOCK, 0x14, mods),
             "Space" => {
                 let mut a = engine.on_key_down(0x39, 0x20, mods);
-                a.committed.push(' ');
+                if !a.consumed {
+                    a.committed.push(' ');
+                }
                 a
             }
             code => {

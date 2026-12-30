@@ -293,9 +293,7 @@ impl InputEngine {
                 }
             }
             InputMode::Hangul => {
-                let Some(qwerty_ch) =
-                    keymap::lookup_by_scancode(scancode, mods.shift, Profile::Qwerty)
-                else {
+                let Some(mapping) = keymap::mapping_by_scancode(scancode) else {
                     let flushed = self.hangul.flush();
                     return KeyAction {
                         committed: flushed.into_iter().collect(),
@@ -303,6 +301,11 @@ impl InputEngine {
                         consumed: false,
                         pass_backspace: false,
                     };
+                };
+                let qwerty_ch = if mods.shift {
+                    mapping.qwerty.1
+                } else {
+                    mapping.qwerty.0
                 };
 
                 if let Some(jamo) = qwerty_char_to_jamo(qwerty_ch) {
@@ -314,11 +317,22 @@ impl InputEngine {
                         pass_backspace: false,
                     }
                 } else {
+                    let ch = if self.config.profile == Profile::Colemakp
+                        && mapping.colemakp != mapping.colemak
+                    {
+                        if mods.shift {
+                            mapping.colemakp.1
+                        } else {
+                            mapping.colemakp.0
+                        }
+                    } else {
+                        qwerty_ch
+                    };
                     let mut committed = String::new();
                     if let Some(flushed) = self.hangul.flush() {
                         committed.push(flushed);
                     }
-                    committed.push(qwerty_ch);
+                    committed.push(ch);
                     KeyAction {
                         committed,
                         composing: None,
@@ -615,5 +629,72 @@ mod tests {
         };
         assert!(!engine.will_handle_key_down(SC_SPACE, 0x20, win));
         assert!(!engine.will_handle_key_down(SC_SPACE, 0x20, ctrl));
+    }
+
+    #[test]
+    fn colemakp_hangul_inverts_13_swap_keys_and_preserves_semicolon() {
+        let mut engine = InputEngine::new(EngineConfig {
+            profile: Profile::Colemakp,
+            capslock_as_backspace: false,
+        });
+        engine.set_mode(InputMode::Hangul);
+        let none = Modifiers::default();
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+
+        let swaps = [
+            ("Backquote", "~", "`"),
+            ("Digit1", "!", "1"),
+            ("Digit2", "@", "2"),
+            ("Digit3", "#", "3"),
+            ("Digit4", "$", "4"),
+            ("Digit5", "%", "5"),
+            ("Digit6", "^", "6"),
+            ("Digit7", "&", "7"),
+            ("Digit8", "*", "8"),
+            ("Digit9", "(", "9"),
+            ("Digit0", ")", "0"),
+            ("BracketLeft", "{", "["),
+            ("BracketRight", "}", "]"),
+        ];
+        for (code, exp_base, exp_shift) in swaps {
+            assert_eq!(engine.on_key_down(sc(code), 0, none).committed, exp_base, "{code}");
+            assert_eq!(engine.on_key_down(sc(code), 0, shift).committed, exp_shift, "Shift+{code}");
+        }
+
+        // Composing flush with inverted Digit1.
+        for code in ["KeyG", "KeyK", "KeyS"] {
+            engine.on_key_down(sc(code), 0, none);
+        }
+        assert_eq!(engine.on_key_down(sc("Digit1"), 0, none).committed, "한!");
+        for code in ["KeyG", "KeyK", "KeyS"] {
+            engine.on_key_down(sc(code), 0, none);
+        }
+        assert_eq!(engine.on_key_down(sc("Digit1"), 0, shift).committed, "한1");
+
+        // Semicolon must stay ';' / ':' in Hangul mode (never Colemak 'o' / 'O').
+        assert_eq!(engine.on_key_down(sc("Semicolon"), 0, none).committed, ";");
+        assert_eq!(engine.on_key_down(sc("Semicolon"), 0, shift).committed, ":");
+    }
+
+    #[test]
+    fn colemak_hangul_keeps_number_row_and_brackets_uninverted() {
+        let mut engine = InputEngine::new(EngineConfig {
+            profile: Profile::Colemak,
+            capslock_as_backspace: false,
+        });
+        engine.set_mode(InputMode::Hangul);
+        let none = Modifiers::default();
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+
+        assert_eq!(engine.on_key_down(sc("Digit1"), 0, none).committed, "1");
+        assert_eq!(engine.on_key_down(sc("Digit1"), 0, shift).committed, "!");
+        assert_eq!(engine.on_key_down(sc("BracketLeft"), 0, none).committed, "[");
+        assert_eq!(engine.on_key_down(sc("BracketLeft"), 0, shift).committed, "{");
     }
 }

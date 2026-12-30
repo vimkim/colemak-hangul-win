@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "colemak-capslock-to-backspace"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "colemak-hangul-win-core",
  "colemak-hangul-win-tsf",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "colemak-capslock-unmapped"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "colemak-hangul-win-core",
  "colemak-hangul-win-tsf",
@@ -22,14 +22,14 @@ dependencies = [
 
 [[package]]
 name = "colemak-hangul-win-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "colemak-hangul-win-core",
 ]
 
 [[package]]
 name = "colemak-hangul-win-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -37,7 +37,7 @@ dependencies = [
 
 [[package]]
 name = "colemak-hangul-win-tsf"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "colemak-hangul-win-core",
  "windows",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "colemakp-capslock-to-backspace"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "colemak-hangul-win-core",
  "colemak-hangul-win-tsf",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "colemakp-capslock-unmapped"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "colemak-hangul-win-core",
  "colemak-hangul-win-tsf",

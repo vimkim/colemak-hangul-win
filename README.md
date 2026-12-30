@@ -20,7 +20,7 @@ Colemak Hangul Win은 Rust로 작성한 네이티브 Windows TSF(Text Services F
   </picture>
 </p>
 
-전체 구조는 세 계층으로 나뉩니다. `colemak-hangul-win-core`는 [`spec/colemakp.json`](./spec/colemakp.json) SSOT에서 빌드 시점에 ANSI-104 47키 맵과 17키 Colemak `VK_*`/스캔코드 단축키 매핑을 생성하고, 두벌식 오토마타와 조합 중 `Space` 원자적 커밋, `Right Alt` 탭/조합 판정 로직을 실행합니다. `colemak-hangul-win-tsf`는 이를 x64 및 32비트(WOW64) COM `rlib`로 감싸 `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `fInterimChar` 선택 영역과 `Ok(TF_E_SYNCHRONOUS)` 비동기 재시도를 포함한 `ITfEditSession`(카카오톡/CUAS 호환), `Ctrl+*`/`Alt+*` 단축키용 스레드 로컬 `WH_GETMESSAGE` 훅, 작업 표시줄 `A`/`가` `ITfLangBarItemButton`을 제공합니다. OS 전역 단축키(`Win+Shift+S` 등)와 비밀번호 입력칸(`ES_PASSWORD`)까지 Colemak 위치로 맞추려면 `kbd/`의 `kbd103.dll` 호환 네이티브 KBD DLL로 `LayerDriver KOR`을 교체하는 옵트인 설치 옵션을 선택합니다.
+전체 구조는 세 계층으로 나뉩니다. `colemak-hangul-win-core`는 [`spec/colemakp.json`](./spec/colemakp.json) SSOT에서 빌드 시점에 ANSI-104 47키 맵과 17키 Colemak `VK_*`/스캔코드 단축키 매핑을 생성하고, 두벌식 오토마타, `colemakp` 변형의 한글 모드 13개 기호/숫자 키(`` `1234567890 `` + `[ ]`) Shift 반전 일관성, 조합 중 `Space` 원자적 커밋, `Right Alt` 탭/조합 판정 로직을 실행합니다. `colemak-hangul-win-tsf`는 이를 x64 및 32비트(WOW64) COM `rlib`로 감싸 `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `fInterimChar` 선택 영역과 `Ok(TF_E_SYNCHRONOUS)` 비동기 재시도를 포함한 `ITfEditSession`(카카오톡/CUAS 호환), `Ctrl+*`/`Alt+*` 단축키용 스레드 로컬 `WH_GETMESSAGE` 훅, 작업 표시줄 `A`/`가` `ITfLangBarItemButton`을 제공합니다. OS 전역 단축키(`Win+Shift+S` 등)와 비밀번호 입력칸(`ES_PASSWORD`)까지 Colemak 위치로 맞추려면 `kbd/`의 `kbd103.dll` 호환 네이티브 KBD DLL로 `LayerDriver KOR`을 교체하는 옵트인 설치 옵션을 선택합니다.
 
 세부 설계와 Windows 11 호환성 노트는 [`docs/windows-architecture.md`](./docs/windows-architecture.md)에서 확인할 수 있습니다.
 
@@ -61,7 +61,7 @@ python kbd/verify_kbd.py
 Windows 11(`rustc 1.94.1`, MSRV `1.88+`)에서 검증한 테스트, 시뮬레이션, TSF PE export, 네이티브 KBD DLL 검증 결과입니다.
 
 ```text
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-hangul-win-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')

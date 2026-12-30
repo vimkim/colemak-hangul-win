@@ -35,9 +35,11 @@ Colemak Hangul Win이 Windows 11에서 64비트/32비트 앱, 레거시 Win32 �
 - `Ok(hr) if hr == TF_E_SYNCHRONOUS`
 - `Err(e) if e.code() == TF_E_SYNCHRONOUS`
 
-### 2.3 조합 중 `Space` 원자적 커밋
+### 2.3 조합 중 `Space` 원자적 커밋 및 `colemakp` 한글 모드 13키 Shift 반전
 
 클래식 Win32 Edit 컨트롤(예: 카카오톡 로그인 이메일 입력칸)은 `Space`를 TSF 외부로 흘리면 한글 음절 확정 전에 `WM_CHAR(' ')`를 먼저 처리해 공백이 한글 앞에 끼어듭니다. [`crates/colemak-hangul-win-core/src/engine.rs`](../crates/colemak-hangul-win-core/src/engine.rs)는 조합 중(`self.hangul.is_composing()`)일 때 `SC_SPACE`(`0x39`)를 소비해 **조합 중인 한글 + `' '`** 를 하나의 편집 세션으로 함께 커밋합니다 (`Win+Space`, `Ctrl+Space`, `Alt+Space` 조합은 그대로 통과).
+
+또한 `colemakp` 변형(`Profile::Colemakp`)에서는 영문/한글 모드 간 숫자·기호 일관성을 맞추기 위해, 비-자모 키 중 `mapping.colemakp != mapping.colemak`인 13개 키(`` `1234567890 `` + `[ ]`)에 `colemakp` Shift 반전을 적용합니다 (`v0.5.0`). `;`(`Semicolon`) 등 나머지 문장부호는 표준 QWERTY 기호를 유지하고, 비-`p` `colemak` 변형은 숫자·괄호 반전을 적용하지 않습니다.
 
 ## 3. 단축키 계층과 커널 한국어 기본 레이아웃 (`LayerDriver KOR`)
 

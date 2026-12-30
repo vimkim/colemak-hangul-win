@@ -20,7 +20,7 @@ Colemak Hangul Win is a native Windows TSF (Text Services Framework) IME written
   </picture>
 </p>
 
-The architecture has three layers. `colemak-hangul-win-core` generates all 47 ANSI-104 key mappings and the 17-key Colemak `VK_*`/scancode shortcut bijection from [`spec/colemakp.json`](./spec/colemakp.json) at build time, running the Dubeolsik automata, atomic composing-`Space` commit, and `Right Alt` tap/chord logic. `colemak-hangul-win-tsf` wraps that engine as a shared x64 and 32-bit (WOW64) COM `rlib` with `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `ITfEditSession` (`fInterimChar` selection and `Ok(TF_E_SYNCHRONOUS)` async retry for KakaoTalk and CUAS hosts), a thread-local `WH_GETMESSAGE` hook for `Ctrl+*`/`Alt+*` shortcuts, and a taskbar `A`/`가` `ITfLangBarItemButton`. For OS-global hotkeys (`Win+Shift+S`, `Win+E`) and password fields (`ES_PASSWORD`), an opt-in installer flag swaps `LayerDriver KOR` to a `kbd103.dll`-compatible native layout DLL from `kbd/`.
+The architecture has three layers. `colemak-hangul-win-core` generates all 47 ANSI-104 key mappings and the 17-key Colemak `VK_*`/scancode shortcut bijection from [`spec/colemakp.json`](./spec/colemakp.json) at build time, running the Dubeolsik automata, the 13-key `colemakp` Shift-swap consistency in Hangul mode (`` `1234567890 `` + `[ ]`), atomic composing-`Space` commit, and `Right Alt` tap/chord logic. `colemak-hangul-win-tsf` wraps that engine as a shared x64 and 32-bit (WOW64) COM `rlib` with `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `ITfEditSession` (`fInterimChar` selection and `Ok(TF_E_SYNCHRONOUS)` async retry for KakaoTalk and CUAS hosts), a thread-local `WH_GETMESSAGE` hook for `Ctrl+*`/`Alt+*` shortcuts, and a taskbar `A`/`가` `ITfLangBarItemButton`. For OS-global hotkeys (`Win+Shift+S`, `Win+E`) and password fields (`ES_PASSWORD`), an opt-in installer flag swaps `LayerDriver KOR` to a `kbd103.dll`-compatible native layout DLL from `kbd/`.
 
 See [`docs/windows-architecture.md`](./docs/windows-architecture.md) for the full Windows 11 compatibility notes (in Korean).
 
@@ -61,7 +61,7 @@ Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace 
 Verified tests, typing simulation, TSF PE exports, and native KBD DLL checks on Windows 11 (`rustc 1.94.1`, MSRV `1.88+`):
 
 ```text
-test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-hangul-win-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
