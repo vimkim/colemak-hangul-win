@@ -15,10 +15,10 @@ if ($Help) {
     @"
 Usage: release.ps1 [options]
 
-Publish a Colemak KRW GitHub Release (hybrid CI-first + local fallback).
+Publish a Colemak Hangul Win GitHub Release (hybrid CI-first + local fallback).
 
 Options:
-  -Version <semver>   Release version (e.g. 0.1.0 or v0.1.0). Defaults to Cargo.toml.
+  -Version <semver>   Release version (e.g. 0.2.0 or v0.2.0). Defaults to Cargo.toml.
   -Local              Build locally and upload release assets directly via gh CLI.
   -DryRun             Preview version, tag, mode, and assets without mutating Git or GitHub.
   -AllowDirty         Allow running with uncommitted working tree changes.
@@ -43,13 +43,13 @@ try {
         throw "Invalid semver version: '$ver'"
     }
     $tag = "v$ver"
-    $zipName = "colemak-krw-$tag-x86_64-pc-windows-msvc.zip"
+    $zipName = "colemak-hangul-win-$tag-x86_64-pc-windows-msvc.zip"
     $binaries = @(
         "colemakp_capslock_unmapped.dll",
         "colemak_capslock_unmapped.dll",
         "colemakp_capslock_to_backspace.dll",
         "colemak_capslock_to_backspace.dll",
-        "colemak-krw-cli.exe"
+        "colemak-hangul-win-cli.exe"
     )
     $stageDir = Join-Path $repoRoot "target\release-stage\$tag"
     $mode = if ($Local) { "local-gh" } else { "ci-tag" }
@@ -73,7 +73,7 @@ try {
 
     $headSha = (& git rev-parse --short HEAD).Trim()
     $remoteUrl = (& git remote get-url origin).Trim()
-    $repoSlug = if ($remoteUrl -match 'github\.com[:/](.+?)(?:\.git)?$') { $Matches[1] } else { "vimkim/colemak-krw" }
+    $repoSlug = if ($remoteUrl -match 'github\.com[:/](.+?)(?:\.git)?$') { $Matches[1] } else { "vimkim/colemak-hangul-win" }
 
     $localTagExists = (& git tag --list $tag) -ne $null -and (@(& git tag --list $tag) | Where-Object { $_ -eq $tag }).Count -gt 0
     $remoteTagOutput = & git ls-remote --tags origin "refs/tags/$tag" 2>$null
@@ -104,7 +104,7 @@ try {
                 Write-Host "  cargo clippy --workspace --all-targets -- -D warnings"
             }
             Write-Host "  cargo build --workspace --release"
-            Write-Host "  gh release create/upload $tag <7 assets> --title `"Colemak KRW $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
+            Write-Host "  gh release create/upload $tag <7 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
         } else {
             Write-Host "Commands    :"
             if (-not $SkipChecks) {
@@ -156,7 +156,7 @@ try {
     foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "scripts\$s") -Destination (Join-Path $bundleDir "scripts\$s") -Force
     }
-    foreach ($doc in @("README.md", "README.ko.md")) {
+    foreach ($doc in @("README.md", "README.en.md")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot $doc) -Destination (Join-Path $bundleDir $doc) -Force
     }
 
@@ -186,7 +186,7 @@ try {
         Write-Host "Updated release $tag with $($assetPaths.Count) assets."
     } else {
         $fullSha = (& git rev-parse HEAD).Trim()
-        $ghArgs = @("release", "create", $tag) + $assetPaths + @("--target", $fullSha, "--title", "Colemak KRW $tag", "--generate-notes")
+        $ghArgs = @("release", "create", $tag) + $assetPaths + @("--target", $fullSha, "--title", "Colemak Hangul Win $tag", "--generate-notes")
         if ($Draft) { $ghArgs += "--draft" }
         & gh @ghArgs
         if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }

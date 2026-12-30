@@ -4,61 +4,61 @@ version = 4
 
 [[package]]
 name = "colemak-capslock-to-backspace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "colemak-krw-core",
- "colemak-krw-tsf",
+ "colemak-hangul-win-core",
+ "colemak-hangul-win-tsf",
  "windows-core",
 ]
 
 [[package]]
 name = "colemak-capslock-unmapped"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "colemak-krw-core",
- "colemak-krw-tsf",
+ "colemak-hangul-win-core",
+ "colemak-hangul-win-tsf",
  "windows-core",
 ]
 
 [[package]]
-name = "colemak-krw-cli"
-version = "0.1.0"
+name = "colemak-hangul-win-cli"
+version = "0.2.0"
 dependencies = [
- "colemak-krw-core",
+ "colemak-hangul-win-core",
 ]
 
 [[package]]
-name = "colemak-krw-core"
-version = "0.1.0"
+name = "colemak-hangul-win-core"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
 ]
 
 [[package]]
-name = "colemak-krw-tsf"
-version = "0.1.0"
+name = "colemak-hangul-win-tsf"
+version = "0.2.0"
 dependencies = [
- "colemak-krw-core",
+ "colemak-hangul-win-core",
  "windows",
  "windows-core",
 ]
 
 [[package]]
 name = "colemakp-capslock-to-backspace"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "colemak-krw-core",
- "colemak-krw-tsf",
+ "colemak-hangul-win-core",
+ "colemak-hangul-win-tsf",
  "windows-core",
 ]
 
 [[package]]
 name = "colemakp-capslock-unmapped"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
- "colemak-krw-core",
- "colemak-krw-tsf",
+ "colemak-hangul-win-core",
+ "colemak-hangul-win-tsf",
  "windows-core",
 ]
 

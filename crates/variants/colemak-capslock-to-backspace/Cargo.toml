@@ -7,6 +7,6 @@ edition.workspace = true
 crate-type = ["cdylib"]
 
 [dependencies]
-colemak-krw-core = { path = "../../colemak-krw-core" }
-colemak-krw-tsf = { path = "../../colemak-krw-tsf" }
+colemak-hangul-win-core = { path = "../../colemak-hangul-win-core" }
+colemak-hangul-win-tsf = { path = "../../colemak-hangul-win-tsf" }
 windows-core.workspace = true

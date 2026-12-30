@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
-use colemak_krw_core::{InputEngine, Modifiers};
+use colemak_hangul_win_core::{InputEngine, Modifiers};
 use windows::Win32::Foundation::{FALSE, LPARAM, TRUE, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_BACK,
@@ -43,7 +43,7 @@ impl ServiceState {
 }
 
 #[implement(ITfTextInputProcessorEx, ITfKeyEventSink, ITfCompositionSink)]
-pub struct ColemakKrwTextService {
+pub struct ColemakHangulWinTextService {
     variant: &'static VariantSpec,
     state: Rc<RefCell<ServiceState>>,
     composition: Rc<RefCell<CompositionSlot>>,
@@ -51,7 +51,7 @@ pub struct ColemakKrwTextService {
     hook_installed: Cell<bool>,
 }
 
-impl ColemakKrwTextService {
+impl ColemakHangulWinTextService {
     pub fn new(variant: &'static VariantSpec) -> Self {
         inc_object_count();
         Self {
@@ -64,7 +64,7 @@ impl ColemakKrwTextService {
     }
 }
 
-impl Drop for ColemakKrwTextService {
+impl Drop for ColemakHangulWinTextService {
     fn drop(&mut self) {
         if self.hook_installed.replace(false) {
             shortcut_hook::uninstall();
@@ -125,7 +125,7 @@ fn send_backspace() {
     }
 }
 
-impl ColemakKrwTextService_Impl {
+impl ColemakHangulWinTextService_Impl {
     fn activate_inner(&self, ptim: Ref<'_, ITfThreadMgr>, tid: u32) -> Result<()> {
         let mgr = ptim.ok()?.clone();
         let keystroke_mgr: ITfKeystrokeMgr = mgr.cast()?;
@@ -197,7 +197,7 @@ impl ColemakKrwTextService_Impl {
     }
 }
 
-impl ITfTextInputProcessor_Impl for ColemakKrwTextService_Impl {
+impl ITfTextInputProcessor_Impl for ColemakHangulWinTextService_Impl {
     fn Activate(&self, ptim: Ref<'_, ITfThreadMgr>, tid: u32) -> Result<()> {
         self.activate_inner(ptim, tid)
     }
@@ -235,13 +235,13 @@ impl ITfTextInputProcessor_Impl for ColemakKrwTextService_Impl {
     }
 }
 
-impl ITfTextInputProcessorEx_Impl for ColemakKrwTextService_Impl {
+impl ITfTextInputProcessorEx_Impl for ColemakHangulWinTextService_Impl {
     fn ActivateEx(&self, ptim: Ref<'_, ITfThreadMgr>, tid: u32, _dwflags: u32) -> Result<()> {
         self.activate_inner(ptim, tid)
     }
 }
 
-impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
+impl ITfKeyEventSink_Impl for ColemakHangulWinTextService_Impl {
     fn OnSetFocus(&self, fforeground: BOOL) -> Result<()> {
         if !fforeground.as_bool() {
             let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -358,7 +358,7 @@ impl ITfKeyEventSink_Impl for ColemakKrwTextService_Impl {
     }
 }
 
-impl ITfCompositionSink_Impl for ColemakKrwTextService_Impl {
+impl ITfCompositionSink_Impl for ColemakHangulWinTextService_Impl {
     fn OnCompositionTerminated(
         &self,
         _ecwrite: u32,

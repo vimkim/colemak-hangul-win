@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/colemak-krw-core",
-    "crates/colemak-krw-tsf",
-    "crates/colemak-krw-cli",
+    "crates/colemak-hangul-win-core",
+    "crates/colemak-hangul-win-tsf",
+    "crates/colemak-hangul-win-cli",
     "crates/variants/colemak-capslock-unmapped",
     "crates/variants/colemakp-capslock-unmapped",
     "crates/variants/colemak-capslock-to-backspace",
@@ -11,7 +11,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [workspace.dependencies]

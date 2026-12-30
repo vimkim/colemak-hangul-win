@@ -1,5 +1,5 @@
 [package]
-name = "colemak-krw-core"
+name = "colemak-hangul-win-core"
 version.workspace = true
 edition.workspace = true
 

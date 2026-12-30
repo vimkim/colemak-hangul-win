@@ -1,21 +1,102 @@
 {
-  "type": "architecture",
-  "title": "Colemak KRW 4-variant TSF architecture",
-  "nodes": [
-    { "id": "ssot", "label": "spec/colemakp.json", "detail": "47 ANSI-104 keys (SSOT v1.0.0)" },
-    { "id": "core", "label": "colemak-krw-core", "detail": "build.rs keymap, Dubeolsik automata, InputEngine" },
-    { "id": "tsf", "label": "colemak-krw-tsf (rlib)", "detail": "ITfTextInputProcessorEx, ITfKeyEventSink, ITfEditSession, ITfLangBarItemButton, export_tsf_variant!" },
-    { "id": "v1", "label": "colemakp_capslock_unmapped.dll", "detail": "Colemakp KRW (primary target)" },
-    { "id": "v2", "label": "colemak_capslock_unmapped.dll", "detail": "Colemak KRW" },
-    { "id": "v3", "label": "colemakp_capslock_to_backspace.dll", "detail": "Colemakp KRW (Caps->Bksp)" },
-    { "id": "v4", "label": "colemak_capslock_to_backspace.dll", "detail": "Colemak KRW (Caps->Bksp)" }
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Colemak Hangul Win Keystroke Dataflow",
+    "subtitle": "spec/colemakp.json -> colemak-hangul-win-core -> colemak-hangul-win-tsf -> 4 TSF DLLs",
+    "output": ".archify/how-it-works.html",
+    "quality_profile": "showcase",
+    "visual_preset": "editorial",
+    "animation": "none",
+    "feedback_links": false
+  },
+  "stages": [
+    { "label": "Spec SSOT" },
+    { "label": "Core Engine" },
+    { "label": "TSF COM rlib" },
+    { "label": "Variant DLLs" }
   ],
-  "edges": [
-    { "from": "ssot", "to": "core" },
-    { "from": "core", "to": "tsf" },
-    { "from": "tsf", "to": "v1" },
-    { "from": "tsf", "to": "v2" },
-    { "from": "tsf", "to": "v3" },
-    { "from": "tsf", "to": "v4" }
+  "nodes": [
+    {
+      "id": "ssot",
+      "type": "database",
+      "label": "spec/colemakp.json",
+      "sublabel": "47 ANSI-104 keys (v1.0.0)",
+      "stage": 0
+    },
+    {
+      "id": "core",
+      "type": "backend",
+      "label": "colemak-hangul-win-core",
+      "sublabel": "keymap + Dubeolsik automata",
+      "stage": 1,
+      "emphasis": true
+    },
+    {
+      "id": "tsf",
+      "type": "backend",
+      "label": "colemak-hangul-win-tsf",
+      "sublabel": "COM TIP + KeySink + Hook",
+      "stage": 2,
+      "emphasis": true
+    },
+    {
+      "id": "v1",
+      "type": "frontend",
+      "label": "Colemakp Hangul",
+      "sublabel": "unmapped.dll",
+      "stage": 3,
+      "emphasis": true
+    },
+    {
+      "id": "v2",
+      "type": "frontend",
+      "label": "Colemak Hangul",
+      "sublabel": "unmapped.dll",
+      "stage": 3
+    },
+    {
+      "id": "v3",
+      "type": "frontend",
+      "label": "Colemakp (Caps->Bksp)",
+      "sublabel": "to_backspace.dll",
+      "stage": 3
+    },
+    {
+      "id": "v4",
+      "type": "frontend",
+      "label": "Colemak (Caps->Bksp)",
+      "sublabel": "to_backspace.dll",
+      "stage": 3
+    }
+  ],
+  "flows": [
+    { "id": "ssot-core", "from": "ssot", "to": "core", "label": "build.rs codegen", "variant": "emphasis" },
+    { "id": "core-tsf", "from": "core", "to": "tsf", "label": "InputEngine", "variant": "emphasis" },
+    { "id": "tsf-v1", "from": "tsf", "to": "v1", "label": "export_tsf_variant!", "variant": "emphasis" },
+    { "id": "tsf-v2", "from": "tsf", "to": "v2", "label": "variant 2", "variant": "default" },
+    { "id": "tsf-v3", "from": "tsf", "to": "v3", "label": "variant 3", "variant": "default" },
+    { "id": "tsf-v4", "from": "tsf", "to": "v4", "label": "variant 4", "variant": "default" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Core & TSF Pipeline",
+      "items": [
+        "build.rs generates 47 ANSI-104 keymaps and 17 shortcut VK/scancode remaps from spec/colemakp.json",
+        "colemak-hangul-win-core runs Dubeolsik automata and Right Alt / CapsLock state machine",
+        "colemak-hangul-win-tsf hosts COM TIP, KeySink, WH_GETMESSAGE hook, EditSession, and LangBar"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "4 Immutable Variant DLLs",
+      "items": [
+        "colemakp_capslock_unmapped.dll -> Colemakp Hangul (primary)",
+        "colemak_capslock_unmapped.dll -> Colemak Hangul",
+        "colemakp_capslock_to_backspace.dll -> Colemakp Hangul (Caps->Bksp)",
+        "colemak_capslock_to_backspace.dll -> Colemak Hangul (Caps->Bksp)"
+      ]
+    }
   ]
 }

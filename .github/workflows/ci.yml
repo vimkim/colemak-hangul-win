@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build release workspace
+        run: cargo build --workspace --release
+
+      - name: Verify DLL PE exports
+        run: |
+          $script = @'
+          import pathlib, struct, sys
+
+          REQUIRED = {
+              "DllCanUnloadNow",
+              "DllGetClassObject",
+              "DllMain",
+              "DllRegisterServer",
+              "DllUnregisterServer",
+          }
+
+          def rva_to_off(data, rva, sections):
+              for va, vsize, raw_ptr, raw_size in sections:
+                  span = max(vsize, raw_size)
+                  if va <= rva < va + span:
+                      return raw_ptr + (rva - va)
+              raise ValueError(f"RVA 0x{rva:x} not in any section")
+
+          def get_exports(path):
+              data = pathlib.Path(path).read_bytes()
+              pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+              if data[pe_off:pe_off+4] != b"PE\x00\x00":
+                  raise ValueError(f"{path}: invalid PE signature")
+              coff_off = pe_off + 4
+              num_sections = struct.unpack_from("<H", data, coff_off + 2)[0]
+              opt_size = struct.unpack_from("<H", data, coff_off + 16)[0]
+              opt_off = coff_off + 20
+              magic = struct.unpack_from("<H", data, opt_off)[0]
+              if magic == 0x20B:  # PE32+
+                  export_dir_off = opt_off + 112
+              elif magic == 0x10B:  # PE32
+                  export_dir_off = opt_off + 96
+              else:
+                  raise ValueError(f"{path}: unknown optional header magic 0x{magic:x}")
+              export_rva, export_size = struct.unpack_from("<II", data, export_dir_off)
+              if export_rva == 0 or export_size == 0:
+                  return set()
+              sec_off = opt_off + opt_size
+              sections = []
+              for i in range(num_sections):
+                  s = sec_off + i * 40
+                  vsize, va, raw_size, raw_ptr = struct.unpack_from("<IIII", data, s + 8)
+                  sections.append((va, vsize, raw_ptr, raw_size))
+              exp_off = rva_to_off(data, export_rva, sections)
+              num_names = struct.unpack_from("<I", data, exp_off + 24)[0]
+              names_rva = struct.unpack_from("<I", data, exp_off + 32)[0]
+              names_off = rva_to_off(data, names_rva, sections)
+              names = set()
+              for i in range(num_names):
+                  nrva = struct.unpack_from("<I", data, names_off + i * 4)[0]
+                  noff = rva_to_off(data, nrva, sections)
+                  end = data.index(b"\x00", noff)
+                  names.add(data[noff:end].decode("ascii"))
+              return names
+
+          dlls = [
+              "target/release/colemakp_capslock_unmapped.dll",
+              "target/release/colemak_capslock_unmapped.dll",
+              "target/release/colemakp_capslock_to_backspace.dll",
+              "target/release/colemak_capslock_to_backspace.dll",
+          ]
+          failed = False
+          for dll in dlls:
+              exports = get_exports(dll)
+              missing = sorted(REQUIRED - exports)
+              if missing:
+                  print(f"FAIL: {dll} missing exports: {missing}", file=sys.stderr)
+                  failed = True
+              else:
+                  print(f"OK: {dll} exports {sorted(REQUIRED & exports)}")
+          sys.exit(1 if failed else 0)
+          '@
+          $script | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

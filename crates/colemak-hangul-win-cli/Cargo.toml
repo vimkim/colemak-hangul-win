@@ -1,0 +1,7 @@
+[package]
+name = "colemak-hangul-win-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+colemak-hangul-win-core = { path = "../colemak-hangul-win-core" }

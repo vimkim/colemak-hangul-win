@@ -183,7 +183,7 @@ jobs:
               "colemakp_capslock_to_backspace.dll",
               "colemak_capslock_to_backspace.dll"
           )
-          $binaries = $dlls + @("colemak-krw-cli.exe")
+          $binaries = $dlls + @("colemak-hangul-win-cli.exe")
           foreach ($bin in $binaries) {
               $src = Join-Path "target\release" $bin
               if (-not (Test-Path -LiteralPath $src)) {
@@ -196,11 +196,11 @@ jobs:
           foreach ($s in @("install.ps1", "install-release.ps1", "uninstall.ps1", "ime-prune.ps1")) {
               Copy-Item -LiteralPath (Join-Path "scripts" $s) -Destination (Join-Path $bundleDir "scripts\$s") -Force
           }
-          foreach ($doc in @("README.md", "README.ko.md")) {
+          foreach ($doc in @("README.md", "README.en.md")) {
               Copy-Item -LiteralPath $doc -Destination (Join-Path $bundleDir $doc) -Force
           }
 
-          $zipName = "colemak-krw-$tag-x86_64-pc-windows-msvc.zip"
+          $zipName = "colemak-hangul-win-$tag-x86_64-pc-windows-msvc.zip"
           $zipPath = Join-Path $dist $zipName
           Compress-Archive -Path (Join-Path $bundleDir "*") -DestinationPath $zipPath -Force
           Remove-Item -LiteralPath $bundleDir -Recurse -Force
@@ -229,6 +229,6 @@ jobs:
           if ($releaseExists) {
               & gh release upload $tag @assets --clobber
           } else {
-              & gh release create $tag @assets --title "Colemak KRW $tag" --generate-notes
+              & gh release create $tag @assets --title "Colemak Hangul Win $tag" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,4 +1,4 @@
-use colemak_krw_core::EngineConfig;
+use colemak_hangul_win_core::EngineConfig;
 use windows_core::GUID;
 
 /// Windows Korean (Korea) LANGID.

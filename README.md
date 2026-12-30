@@ -2,57 +2,57 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="./assets/readme/hero-light.svg">
-    <img src="./assets/readme/hero-light.svg" width="100%" alt="Colemak KRW — Native Windows TSF IME in Rust for Colemak and Colemakp with Korean Dubeolsik">
+    <img src="./assets/readme/hero-light.svg" width="100%" alt="Colemak Hangul Win: Rust 기반 네이티브 Windows TSF IME">
   </picture>
 </p>
 
-<p align="center"><strong>English</strong> · <a href="./README.ko.md">한국어</a></p>
+<p align="center"><strong>한국어</strong> · <a href="./README.en.md">English</a></p>
 
-Colemak KRW is a native Windows TSF (Text Services Framework) IME written in Rust. It pairs Colemak or Colemakp English layouts with KS X 5002 Korean Dubeolsik input and `Right Alt` / Hangul-key switching, shipping four immutable DLL variants so users install only what they want with no settings UI or cross-process state sync.
+Colemak Hangul Win은 Rust로 작성한 네이티브 Windows TSF(Text Services Framework) 입력기입니다. Colemak / Colemakp 영문 배열과 KS X 5002 한글 두벌식, `Right Alt` 및 한영키 전환을 하나의 입력기 안에서 처리하며, 설정 UI나 프로세스 간 상태 동기화 없이 원하는 조합만 등록할 수 있도록 4개의 불변 DLL 변형으로 배포합니다.
 
-## How it works
+## 동작 구조
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/how-it-works-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="./assets/readme/how-it-works-light.svg">
-    <img src="./assets/readme/how-it-works-light.svg" width="100%" alt="Architecture dataflow from spec/colemakp.json through colemak-krw-core and colemak-krw-tsf into four immutable Windows TSF DLL variants">
+    <img src="./assets/readme/how-it-works-light.svg" width="100%" alt="spec/colemakp.json에서 colemak-hangul-win-core와 colemak-hangul-win-tsf를 거쳐 4개 불변 Windows TSF DLL로 이어지는 아키텍처">
   </picture>
 </p>
 
-`colemak-krw-core` generates all 47 ANSI-104 key mappings (plus the 17-key Colemak `VK_*`/scancode shortcut bijection) at build time from the vendored [`spec/colemakp.json`](./spec/colemakp.json) SSOT and runs the Dubeolsik composition automata and `Right Alt` tap/chord logic. `colemak-krw-tsf` wraps that engine as a shared COM `rlib` implementing `ITfTextInputProcessorEx`, `ITfKeyEventSink` (including `OnTestKeyUp` handling for standalone `Right Alt` taps), a thread-local `WH_GETMESSAGE` hook that remaps `Ctrl+*` / `Alt+*` shortcuts to Colemak virtual keys, `ITfEditSession`, and a taskbar `A`/`가` `ITfLangBarItemButton`. Each crate under `crates/variants/` invokes `export_tsf_variant!` to produce an independent DLL with its own CLSID and profile GUID.
+`colemak-hangul-win-core`는 [`spec/colemakp.json`](./spec/colemakp.json) SSOT에서 빌드 시점에 ANSI-104 47개 키맵과 Colemak `VK_*`/스캔코드 단축키 17개 키 매핑을 생성하고, 두벌식 오토마타와 `Right Alt` 탭/조합 판정 로직을 실행합니다. `colemak-hangul-win-tsf`는 이를 `ITfTextInputProcessorEx`, `ITfKeyEventSink`(`Right Alt` 단독 탭을 위한 `OnTestKeyUp` 처리 포함), `Ctrl+*` / `Alt+*` 단축키를 Colemak 가상 키로 재매핑하는 스레드 로컬 `WH_GETMESSAGE` 훅, `ITfEditSession`, 작업 표시줄 `A`/`가` `ITfLangBarItemButton`이 담긴 공통 COM `rlib`로 감쌉니다. `crates/variants/` 아래 각 크레이트는 `export_tsf_variant!` 매크로로 고유 CLSID와 프로필 GUID를 가진 독립 DLL을 생성합니다.
 
-## Variants
+## 제공 변형
 
-Install a single DLL for zero clutter, or install multiple variants side by side and switch with `Win+Space`.
+원하는 DLL 하나만 등록해 깔끔하게 쓰거나, 여러 변형을 함께 설치한 뒤 Windows 기본 전환(`Win+Space`)으로 오갈 수 있습니다.
 
-| Crate | DLL | Windows display name | English layout | `CapsLock` |
+| 크레이트 | DLL 파일명 | Windows 표시 이름 | 영문 배열 | `CapsLock` |
 | --- | --- | --- | --- | --- |
-| `colemakp-capslock-unmapped` | `colemakp_capslock_unmapped.dll` | `Colemakp KRW` | `colemakp` | Passed through untouched |
-| `colemak-capslock-unmapped` | `colemak_capslock_unmapped.dll` | `Colemak KRW` | `colemak` | Passed through untouched |
-| `colemakp-capslock-to-backspace` | `colemakp_capslock_to_backspace.dll` | `Colemakp KRW (Caps->Bksp)` | `colemakp` | Backspace (`Shift+CapsLock` toggles Caps) |
-| `colemak-capslock-to-backspace` | `colemak_capslock_to_backspace.dll` | `Colemak KRW (Caps->Bksp)` | `colemak` | Backspace (`Shift+CapsLock` toggles Caps) |
+| `colemakp-capslock-unmapped` | `colemakp_capslock_unmapped.dll` | `Colemakp Hangul` | `colemakp` | 건드리지 않음 (OS 그대로 통과) |
+| `colemak-capslock-unmapped` | `colemak_capslock_unmapped.dll` | `Colemak Hangul` | `colemak` | 건드리지 않음 (OS 그대로 통과) |
+| `colemakp-capslock-to-backspace` | `colemakp_capslock_to_backspace.dll` | `Colemakp Hangul (Caps->Bksp)` | `colemakp` | Backspace (`Shift+CapsLock`은 Caps) |
+| `colemak-capslock-to-backspace` | `colemak_capslock_to_backspace.dll` | `Colemak Hangul (Caps->Bksp)` | `colemak` | Backspace (`Shift+CapsLock`은 Caps) |
 
-## Quickstart
+## 빠른 시작
 
-Browse tasks interactively with `just --choose`, or build, test, and simulate typing directly:
+`just --choose`로 작업을 고르거나, 직접 빌드·테스트·시뮬레이션을 실행합니다.
 
 ```sh
 just --choose
 cargo test --workspace
 cargo build --workspace
-cargo run -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
+cargo run -p colemak-hangul-win-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
 ```
 
-Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace variants, or inspect any keymap with `keymap --profile <qwerty|colemak|colemakp>`.
+`CapsLock`→`Backspace` 변형은 `simulate`에 `--capslock-to-backspace` 플래그를 붙여 확인하고, 전체 키맵은 `keymap --profile <qwerty|colemak|colemakp>`로 조회합니다.
 
-## Proof
+## 실행 결과
 
-Verified workspace test, typing simulation, and PE export output on Windows (`rustc 1.85.1`):
+Windows(`rustc 1.85.1`)에서 검증한 테스트, 시뮬레이션, PE export 결과입니다.
 
 ```text
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-krw-core
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-krw-tsf
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-hangul-win-tsf
 
 KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
 KeyK               mode=Hangul  committed="" composing=Some('하')
@@ -73,22 +73,22 @@ OK: colemak_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassOb
 OK: colemakp_capslock_to_backspace.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
 ```
 
-## Manual registration
+## 수동 등록 및 해제
 
-Automated builds never modify the Windows Registry. To install a prebuilt DLL from GitHub Releases without Rust, Git, or `just` (verifies SHA-256 and clears Mark-of-the-Web before `regsvr32`):
-
-```powershell
-irm https://raw.githubusercontent.com/vimkim/colemak-krw/main/scripts/install-release.ps1 | iex
-```
-
-To pick a different variant or tag with the one-liner, set environment variables first:
+빌드 과정은 Windows 레지스트리를 건드리지 않습니다. Rust, Git, `just` 없이 GitHub Releases의 사전 빌드 DLL을 바로 설치하려면 PowerShell에서 아래 한 줄을 실행합니다(SHA-256 검증 및 `Unblock-File` 후 `regsvr32` 등록):
 
 ```powershell
-$env:COLEMAK_KRW_VARIANT = "colemak-capslock-to-backspace"
-irm https://raw.githubusercontent.com/vimkim/colemak-krw/main/scripts/install-release.ps1 | iex
+irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
 ```
 
-From a cloned repository, download and install without building locally using `just install-remote-bin` (or `just install-remote-<variant>`), or build and install locally with `just install`. Every install recipe self-elevates only the copy to `C:\Program Files\ColemakKRW` and `regsvr32`, keeping existing IMEs such as Nalgaeset intact:
+다른 변형이나 특정 태그를 받으려면 환경 변수를 먼저 지정합니다.
+
+```powershell
+$env:COLEMAK_HANGUL_WIN_VARIANT = "colemak-capslock-to-backspace"
+irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
+```
+
+저장소를 클론한 상태에서는 `just install-remote-bin`(또는 `just install-remote-<variant>`)으로 빌드 없이 설치하거나 `just install`로 로컬 빌드 후 설치합니다. 모든 설치 레시피는 `C:\Program Files\ColemakHangulWin` 복사 및 `regsvr32` 단계만 UAC로 권한을 요청하며, 기존 입력기(날개셋 등)는 그대로 유지됩니다.
 
 ```sh
 just install-remote-bin
@@ -97,23 +97,24 @@ just uninstall
 just uninstall-all
 ```
 
-Per-variant recipes are also available in `just --choose` (for example `just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, or `just uninstall-colemak_capslock_to_backspace`). When multiple variants are registered, switch between them using Windows `Win+Space`.
+개별 변형 레시피(`just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, `just uninstall-colemak_capslock_to_backspace` 등)도 `just --choose`에서 바로 선택할 수 있습니다. 여러 변형을 동시에 설치하면 Windows의 `Win+Space`로 전환합니다.
 
-## Development and license
+## 개발 및 라이선스
 
 ```text
 spec/
   colemakp.json                          # Vendored SSOT v1.0.0 (47 keys)
 crates/
-  colemak-krw-core/                      # Zero-runtime-dep keymaps, Dubeolsik automata, InputEngine
-  colemak-krw-tsf/                       # Shared TSF COM rlib + A/가 Language Bar + export macro
-  colemak-krw-cli/                       # Terminal keymap inspector and typing simulator
+  colemak-hangul-win-core/               # Zero-runtime-dep keymaps, Dubeolsik automata, InputEngine
+  colemak-hangul-win-tsf/                # Shared TSF COM rlib + A/가 Language Bar + export macro
+  colemak-hangul-win-cli/                # Terminal keymap inspector and typing simulator
   variants/
     colemakp-capslock-unmapped/          # Primary target -> colemakp_capslock_unmapped.dll
     colemak-capslock-unmapped/           # -> colemak_capslock_unmapped.dll
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
 .github/workflows/
+  ci.yml                                 # Windows test, clippy, release build, and PE export check
   release.yml                            # Hybrid tag-triggered Windows release workflow
 scripts/
   install.ps1                            # Local build-and-register helper
@@ -124,7 +125,7 @@ scripts/
 assets/readme/                           # Light/dark Pure SVGs and diagram source
 ```
 
-Run lint checks before committing, or preview and cut a release:
+커밋 전 린트를 실행하거나 릴리스를 미리보기 및 배포합니다.
 
 ```sh
 cargo clippy --workspace --all-targets -- -D warnings
@@ -133,5 +134,6 @@ just gh-release
 just gh-release-local
 ```
 
-- Layout specification SSOT: [vimkim/colemakp](https://github.com/vimkim/colemakp)
-- Architecture and Windows IME survey: [Windows에서 커스텀 영문 자판(Colemak / Colemakp)과 한글 두벌식 병행 서베이](https://github.com/vimkim/my-docs/blob/main/workflow-tools/2026-12-29-windows-colemak-korean-ime-survey.md)
+- 배열 명세 SSOT 및 영문 전용 구현(Right Alt 한영 전환 없음, Windows/Linux): [vimkim/colemakp](https://github.com/vimkim/colemakp)
+- Linux 한글 자매 프로젝트: [vimkim/colemak-hangul-linux](https://github.com/vimkim/colemak-hangul-linux)
+- 아키텍처 및 Windows IME 서베이: [Windows에서 커스텀 영문 자판(Colemak / Colemakp)과 한글 두벌식 병행 서베이](https://github.com/vimkim/my-docs/blob/main/workflow-tools/2026-12-29-windows-colemak-korean-ime-survey.md)

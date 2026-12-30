@@ -7,7 +7,7 @@ param(
         "colemak-capslock-to-backspace"
     )]
     [string]$Variant = "colemakp-capslock-unmapped",
-    [string]$InstallDir = "C:\Program Files\ColemakKRW",
+    [string]$InstallDir = "C:\Program Files\ColemakHangulWin",
     [switch]$NoBuild,
     [switch]$SkipUserTip
 )
@@ -19,25 +19,25 @@ $VariantMeta = @{
         Dll = "colemak_capslock_unmapped.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6221}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6231}"
-        DisplayName = "Colemak KRW"
+        DisplayName = "Colemak Hangul"
     }
     "colemakp-capslock-unmapped" = @{
         Dll = "colemakp_capslock_unmapped.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6222}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6232}"
-        DisplayName = "Colemakp KRW"
+        DisplayName = "Colemakp Hangul"
     }
     "colemak-capslock-to-backspace" = @{
         Dll = "colemak_capslock_to_backspace.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6223}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6233}"
-        DisplayName = "Colemak KRW (Caps->Bksp)"
+        DisplayName = "Colemak Hangul (Caps->Bksp)"
     }
     "colemakp-capslock-to-backspace" = @{
         Dll = "colemakp_capslock_to_backspace.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6224}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6234}"
-        DisplayName = "Colemakp KRW (Caps->Bksp)"
+        DisplayName = "Colemakp Hangul (Caps->Bksp)"
     }
 }
 

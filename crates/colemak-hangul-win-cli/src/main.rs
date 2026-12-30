@@ -1,8 +1,8 @@
 use std::env;
 use std::process::ExitCode;
 
-use colemak_krw_core::engine::{SC_BACKSPACE, SC_CAPSLOCK, SC_RALT, VK_HANGUL, VK_RMENU};
-use colemak_krw_core::{EngineConfig, InputEngine, InputMode, Modifiers, Profile, SPEC_VERSION, keymap};
+use colemak_hangul_win_core::engine::{SC_BACKSPACE, SC_CAPSLOCK, SC_RALT, VK_HANGUL, VK_RMENU};
+use colemak_hangul_win_core::{EngineConfig, InputEngine, InputMode, Modifiers, Profile, SPEC_VERSION, keymap};
 
 fn parse_profile(s: &str) -> Option<Profile> {
     match s {
@@ -42,7 +42,7 @@ fn cmd_keymap(args: &[String]) -> ExitCode {
         }
     }
 
-    println!("colemak-krw keymap (spec v{SPEC_VERSION}, profile={profile:?}, 47 keys)");
+    println!("colemak-hangul-win keymap (spec v{SPEC_VERSION}, profile={profile:?}, 47 keys)");
     println!("{:<14} {:<10} {:<10} {:<10}", "Code", "ScanCode", "Base", "Shift");
     for k in &keymap::KEYS {
         let (b, s) = profile.pair(k);
@@ -165,7 +165,7 @@ fn cmd_simulate(args: &[String]) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
-        eprintln!("usage: colemak-krw-cli <keymap|simulate> [options]");
+        eprintln!("usage: colemak-hangul-win-cli <keymap|simulate> [options]");
         return ExitCode::FAILURE;
     };
     match cmd {

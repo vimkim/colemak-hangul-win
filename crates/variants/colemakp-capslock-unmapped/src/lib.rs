@@ -1,5 +1,5 @@
-use colemak_krw_core::{EngineConfig, Profile};
-use colemak_krw_tsf::{VariantSpec, export_tsf_variant};
+use colemak_hangul_win_core::{EngineConfig, Profile};
+use colemak_hangul_win_tsf::{VariantSpec, export_tsf_variant};
 use windows_core::GUID;
 
 const SPEC: VariantSpec = VariantSpec {
@@ -16,7 +16,7 @@ const SPEC: VariantSpec = VariantSpec {
         0x4d6c,
         [0xa2, 0x51, 0x7e, 0x0b, 0x4f, 0x8d, 0x62, 0x32],
     ),
-    display_name: "Colemakp KRW",
+    display_name: "Colemakp Hangul",
     config: EngineConfig {
         profile: Profile::Colemakp,
         capslock_as_backspace: false,

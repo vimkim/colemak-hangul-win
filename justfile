@@ -40,12 +40,12 @@ install-remote-colemak_capslock_to_backspace *args:
 uninstall:
     pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -Variant colemakp-capslock-unmapped
 
-# Uninstall all four Colemak KRW variants
+# Uninstall all four Colemak Hangul Win variants
 [group('install')]
 uninstall-all:
     pwsh -NoLogo -NoProfile -File scripts/uninstall.ps1 -All
 
-# Remove all other Windows input methods and keep only Colemak KRW
+# Remove all other Windows input methods and keep only Colemak Hangul Win
 [group('install')]
 ime-prune:
     pwsh -NoLogo -NoProfile -File scripts/ime-prune.ps1
@@ -55,22 +55,22 @@ ime-prune:
 install-ime-prune:
     pwsh -NoLogo -NoProfile -File scripts/ime-prune.ps1 -InstallToPath
 
-# Install colemakp_capslock_unmapped.dll (Colemakp KRW)
+# Install colemakp_capslock_unmapped.dll (Colemakp Hangul)
 [group('install')]
 install-colemakp_capslock_unmapped:
     pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-unmapped
 
-# Install colemak_capslock_unmapped.dll (Colemak KRW)
+# Install colemak_capslock_unmapped.dll (Colemak Hangul)
 [group('install')]
 install-colemak_capslock_unmapped:
     pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemak-capslock-unmapped
 
-# Install colemakp_capslock_to_backspace.dll (Colemakp KRW, Caps->Bksp)
+# Install colemakp_capslock_to_backspace.dll (Colemakp Hangul, Caps->Bksp)
 [group('install')]
 install-colemakp_capslock_to_backspace:
     pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemakp-capslock-to-backspace
 
-# Install colemak_capslock_to_backspace.dll (Colemak KRW, Caps->Bksp)
+# Install colemak_capslock_to_backspace.dll (Colemak Hangul, Caps->Bksp)
 [group('install')]
 install-colemak_capslock_to_backspace:
     pwsh -NoLogo -NoProfile -File scripts/install.ps1 -Variant colemak-capslock-to-backspace
@@ -129,12 +129,12 @@ build-release:
 # Simulate Korean + Right Alt + colemakp typing in the terminal
 [group('dev')]
 simulate:
-    cargo run -q -p colemak-krw-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
+    cargo run -q -p colemak-hangul-win-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
 
 # Print the colemakp 47-key mapping table
 [group('dev')]
 keymap:
-    cargo run -q -p colemak-krw-cli -- keymap --profile colemakp
+    cargo run -q -p colemak-hangul-win-cli -- keymap --profile colemakp
 
 # Remove Cargo build artifacts
 [group('dev')]

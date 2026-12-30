@@ -22,22 +22,22 @@ $VariantMeta = [ordered]@{
     "colemakp-capslock-unmapped" = @{
         Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6222}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6232}"
-        DisplayName = "Colemakp KRW"
+        DisplayName = "Colemakp Hangul"
     }
     "colemak-capslock-unmapped" = @{
         Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6221}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6231}"
-        DisplayName = "Colemak KRW"
+        DisplayName = "Colemak Hangul"
     }
     "colemakp-capslock-to-backspace" = @{
         Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6224}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6234}"
-        DisplayName = "Colemakp KRW (Caps->Bksp)"
+        DisplayName = "Colemakp Hangul (Caps->Bksp)"
     }
     "colemak-capslock-to-backspace" = @{
         Clsid       = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6223}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6233}"
-        DisplayName = "Colemak KRW (Caps->Bksp)"
+        DisplayName = "Colemak Hangul (Caps->Bksp)"
     }
 }
 
@@ -45,11 +45,11 @@ if ($Help) {
     @"
 Usage: ime-prune [options]
 
-Remove all other Windows input methods and keep only a single Colemak KRW TIP.
+Remove all other Windows input methods and keep only a single Colemak Hangul Win TIP.
 Also detects and flushes "ghost" keyboard layouts that Windows sometimes adds.
 
 Options:
-  -Variant <name>         Target Colemak KRW variant (auto-detected if omitted).
+  -Variant <name>         Target Colemak Hangul Win variant (auto-detected if omitted).
                           Values: $($VariantMeta.Keys -join ', ')
   -KeepTip <tip>          Explicit InputMethodTip to keep (overrides -Variant).
   -Status                 Show current IME, language, registry, and HKL state only.
@@ -62,12 +62,12 @@ Options:
     exit 0
 }
 
-if (-not ("ColemakKrwImeNative" -as [type])) {
+if (-not ("ColemakHangulWinImeNative" -as [type])) {
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 
-public static class ColemakKrwImeNative {
+public static class ColemakHangulWinImeNative {
     public static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
     public const uint WM_SETTINGCHANGE = 0x001A;
     public const uint SMTO_ABORTIFHUNG = 0x0002;
@@ -169,12 +169,12 @@ function Get-RegistryValuesOrdered {
 }
 
 function Get-LoadedHkls {
-    $count = [ColemakKrwImeNative]::GetKeyboardLayoutList(0, $null)
+    $count = [ColemakHangulWinImeNative]::GetKeyboardLayoutList(0, $null)
     if ($count -le 0) {
         return @()
     }
     $buf = New-Object IntPtr[] $count
-    [void][ColemakKrwImeNative]::GetKeyboardLayoutList($count, $buf)
+    [void][ColemakHangulWinImeNative]::GetKeyboardLayoutList($count, $buf)
     $items = @()
     foreach ($ptr in $buf) {
         $u32 = Get-UnsignedHkl -Hkl $ptr
@@ -202,7 +202,7 @@ function Get-ImeState {
     $substitutes = Get-RegistryValuesOrdered -SubKeyPath "Keyboard Layout\Substitutes"
     $ctfSort = Get-RegistryValuesOrdered -SubKeyPath "Software\Microsoft\CTF\SortOrder\Language"
     $loadedHkls = @(Get-LoadedHkls)
-    $currentHkl = Get-UnsignedHkl -Hkl ([ColemakKrwImeNative]::GetKeyboardLayout(0))
+    $currentHkl = Get-UnsignedHkl -Hkl ([ColemakHangulWinImeNative]::GetKeyboardLayout(0))
 
     return [PSCustomObject]@{
         Languages       = $langs.ToArray()
@@ -303,7 +303,7 @@ function Resolve-TargetTip {
         }
     }
 
-    throw "No installed Colemak KRW variant found in HKLM. Install one first (e.g. 'just install') or specify -KeepTip."
+    throw "No installed Colemak Hangul Win variant found in HKLM. Install one first (e.g. 'just install') or specify -KeepTip."
 }
 
 function Assert-TargetTipRegistered {
@@ -504,12 +504,12 @@ if not errorlevel 1 (
             } else {
                 $envKey.SetValue("Path", $newPath, $valueKind)
                 $result = [UIntPtr]::Zero
-                [void][ColemakKrwImeNative]::SendMessageTimeoutW(
-                    [ColemakKrwImeNative]::HWND_BROADCAST,
-                    [ColemakKrwImeNative]::WM_SETTINGCHANGE,
+                [void][ColemakHangulWinImeNative]::SendMessageTimeoutW(
+                    [ColemakHangulWinImeNative]::HWND_BROADCAST,
+                    [ColemakHangulWinImeNative]::WM_SETTINGCHANGE,
                     [UIntPtr]::Zero,
                     "Environment",
-                    [ColemakKrwImeNative]::SMTO_ABORTIFHUNG,
+                    [ColemakHangulWinImeNative]::SMTO_ABORTIFHUNG,
                     5000,
                     [ref]$result
                 )
@@ -632,7 +632,7 @@ $unloaded = @()
 $failedUnload = @()
 foreach ($h in (Get-LoadedHkls)) {
     if ($h.LangId -ne 0x0412) {
-        $ok = [ColemakKrwImeNative]::UnloadKeyboardLayout($h.Pointer)
+        $ok = [ColemakHangulWinImeNative]::UnloadKeyboardLayout($h.Pointer)
         if ($ok) {
             $unloaded += $h.Hex
         } else {

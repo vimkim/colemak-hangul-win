@@ -19,16 +19,16 @@ param(
 $ErrorActionPreference = "Stop"
 
 if (-not $Variant) {
-    $Variant = if ($env:COLEMAK_KRW_VARIANT) { $env:COLEMAK_KRW_VARIANT } else { "colemakp-capslock-unmapped" }
+    $Variant = if ($env:COLEMAK_HANGUL_WIN_VARIANT) { $env:COLEMAK_HANGUL_WIN_VARIANT } else { "colemakp-capslock-unmapped" }
 }
 if (-not $Tag) {
-    $Tag = if ($env:COLEMAK_KRW_TAG) { $env:COLEMAK_KRW_TAG } else { "latest" }
+    $Tag = if ($env:COLEMAK_HANGUL_WIN_TAG) { $env:COLEMAK_HANGUL_WIN_TAG } else { "latest" }
 }
 if (-not $Repo) {
-    $Repo = if ($env:COLEMAK_KRW_REPO) { $env:COLEMAK_KRW_REPO } else { "vimkim/colemak-krw" }
+    $Repo = if ($env:COLEMAK_HANGUL_WIN_REPO) { $env:COLEMAK_HANGUL_WIN_REPO } else { "vimkim/colemak-hangul-win" }
 }
 if (-not $InstallDir) {
-    $InstallDir = if ($env:COLEMAK_KRW_INSTALL_DIR) { $env:COLEMAK_KRW_INSTALL_DIR } else { "C:\Program Files\ColemakKRW" }
+    $InstallDir = if ($env:COLEMAK_HANGUL_WIN_INSTALL_DIR) { $env:COLEMAK_HANGUL_WIN_INSTALL_DIR } else { "C:\Program Files\ColemakHangulWin" }
 }
 
 $VariantMeta = @{
@@ -36,25 +36,25 @@ $VariantMeta = @{
         Dll = "colemak_capslock_unmapped.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6221}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6231}"
-        DisplayName = "Colemak KRW"
+        DisplayName = "Colemak Hangul"
     }
     "colemakp-capslock-unmapped" = @{
         Dll = "colemakp_capslock_unmapped.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6222}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6232}"
-        DisplayName = "Colemakp KRW"
+        DisplayName = "Colemakp Hangul"
     }
     "colemak-capslock-to-backspace" = @{
         Dll = "colemak_capslock_to_backspace.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6223}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6233}"
-        DisplayName = "Colemak KRW (Caps->Bksp)"
+        DisplayName = "Colemak Hangul (Caps->Bksp)"
     }
     "colemakp-capslock-to-backspace" = @{
         Dll = "colemakp_capslock_to_backspace.dll"
         Clsid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6224}"
         ProfileGuid = "{9C4E7F2A-3B18-4D6C-A251-7E0B4F8D6234}"
-        DisplayName = "Colemakp KRW (Caps->Bksp)"
+        DisplayName = "Colemakp Hangul (Caps->Bksp)"
     }
 }
 
@@ -62,15 +62,15 @@ if ($Help) {
     @"
 Usage: install-release.ps1 [options]
 
-Download and install a prebuilt Colemak KRW DLL from GitHub Releases (no build required).
+Download and install a prebuilt Colemak Hangul Win DLL from GitHub Releases (no build required).
 Works via piped execution (irm ... | iex) or directly via pwsh -File.
 
 Options:
-  -Variant <name>       Variant to install (env: COLEMAK_KRW_VARIANT).
+  -Variant <name>       Variant to install (env: COLEMAK_HANGUL_WIN_VARIANT).
                         Values: $($VariantMeta.Keys -join ', ')
-  -Tag <tag>            Release tag or 'latest' (env: COLEMAK_KRW_TAG).
-  -Repo <owner/name>    GitHub repository slug (env: COLEMAK_KRW_REPO).
-  -InstallDir <path>    Install directory (env: COLEMAK_KRW_INSTALL_DIR).
+  -Tag <tag>            Release tag or 'latest' (env: COLEMAK_HANGUL_WIN_TAG).
+  -Repo <owner/name>    GitHub repository slug (env: COLEMAK_HANGUL_WIN_REPO).
+  -InstallDir <path>    Install directory (env: COLEMAK_HANGUL_WIN_INSTALL_DIR).
   -SkipUserTip          Do not add the InputMethodTip to the current user's ko language list.
   -NoVerifyChecksum     Skip SHA256SUMS.txt verification.
   -DryRun               Print resolved download URLs and install target without downloading.
@@ -110,7 +110,7 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 }
 
-$stageDir = Join-Path ([IO.Path]::GetTempPath()) ("colemak-krw-release-" + [Guid]::NewGuid().ToString("N"))
+$stageDir = Join-Path ([IO.Path]::GetTempPath()) ("colemak-hangul-win-release-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
 try {
