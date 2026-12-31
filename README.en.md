@@ -8,7 +8,7 @@
 
 <p align="center"><a href="./README.md">한국어</a> · <strong>English</strong></p>
 
-Colemak Hangul Win is a native Windows TSF (Text Services Framework) IME written in Rust. It pairs Colemak or Colemakp English layouts with KS X 5002 Korean Dubeolsik input and `Right Alt` / Hangul-key switching across both 64-bit and 32-bit (WOW64) apps. It ships four immutable DLL variants so users install only what they want with no settings UI or cross-process state sync.
+Colemak Hangul Win combines Colemak or Colemakp English typing with Korean Dubeolsik in a single Windows input method. Press `Right Alt` (or the Hangul key) to switch between English and Korean in both 64-bit apps and 32-bit apps like KakaoTalk. There is no background daemon, no settings app, and your existing input methods stay untouched.
 
 <p align="center">
   <picture>
@@ -17,6 +17,83 @@ Colemak Hangul Win is a native Windows TSF (Text Services Framework) IME written
     <img src="./assets/readme/demo-light.gif" width="100%" alt="Colemakp Hangul demo: Korean Dubeolsik composition, inverted colemakp symbol ({) in Hangul mode, Right Alt toggle, and Colemakp English typing">
   </picture>
 </p>
+
+## Choose your options
+
+Pick three simple options before installing:
+
+1. **English layout**:
+   - `Colemak`: standard Colemak with normal number and symbol positions.
+   - `Colemakp`: Colemak with the shifted number row and `[ ]` keys inverted so you type `! @ # { }` without Shift and `1 2 3 [ ]` with Shift. The same rule applies in Hangul mode.
+2. **`CapsLock` key**:
+   - Leave untouched (`capslock-unmapped`): keeps `CapsLock` working as normal.
+   - Map to Backspace (`capslock-to-backspace`): turns `CapsLock` into Backspace and moves Caps Lock toggling to `Shift+CapsLock`.
+3. **Optional system-level layout (`COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"`)**:
+   - **When you do not need it (default, no reboot)**: everyday typing in Chrome, KakaoTalk, Notepad, VS Code, and shortcuts like `Ctrl+C`/`Ctrl+V`/`Ctrl+F` work right away without touching system layout drivers.
+   - **When you want it (1 reboot or sign-out)**: turn this on if you also want global Windows hotkeys such as `Win+Shift+S` and password fields to match Colemak positions. The installer backs up the original driver and restores it automatically on uninstall.
+
+Pick a `COLEMAK_HANGUL_WIN_VARIANT` value from the table below. You can install multiple variants side by side and switch with `Win+Space`.
+
+| `COLEMAK_HANGUL_WIN_VARIANT` | Windows display name | English layout | `CapsLock` behavior | Best for |
+| --- | --- | --- | --- | --- |
+| `colemakp-capslock-unmapped` | `Colemakp Hangul` | Colemakp | Untouched | Default choice: frequent symbol typing with normal `CapsLock` |
+| `colemak-capslock-unmapped` | `Colemak Hangul` | Colemak | Untouched | Standard Colemak with normal numbers and symbols |
+| `colemakp-capslock-to-backspace` | `Colemakp Hangul (Caps->Bksp)` | Colemakp | Backspace (`Shift+CapsLock` toggles Caps) | Frequent symbol typing plus `CapsLock` as Backspace |
+| `colemak-capslock-to-backspace` | `Colemak Hangul (Caps->Bksp)` | Colemak | Backspace (`Shift+CapsLock` toggles Caps) | Standard Colemak plus `CapsLock` as Backspace |
+
+## Install
+
+You do not need Rust, Git, or any developer tools. Built-in Windows PowerShell is all you need.
+
+1. Open **PowerShell** from the Start menu as a regular user. Windows will show one UAC prompt automatically when registering the input method.
+2. Copy and paste **one** of the blocks below and press Enter.
+
+   - **Default install** (`colemakp-capslock-unmapped`, no reboot):
+
+     ```powershell
+     irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
+     ```
+
+   - **Choose another variant** (replace the value with any row from the table above):
+
+     ```powershell
+     $env:COLEMAK_HANGUL_WIN_VARIANT = "colemak-capslock-to-backspace"
+     irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
+     ```
+
+   - **Enable global hotkeys (`Win+Shift+S`) and password fields** (requires 1 reboot or sign-out):
+
+     ```powershell
+     $env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"
+     irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
+     ```
+
+   To combine both options, set `$env:COLEMAK_HANGUL_WIN_VARIANT` and `$env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"` in the same window before running `irm ... | iex`.
+
+3. Click **Yes** on the UAC prompt. The script downloads the prebuilt 64-bit and 32-bit DLLs from GitHub Releases, checks SHA-256 hashes, clears Mark-of-the-Web (`Unblock-File`), and registers them.
+4. Switch to the new input method from the taskbar or with `Win+Space`.
+
+> **Tip**: Apps that were already open (such as KakaoTalk or browsers) may not pick up a new or updated input method until you fully restart them or sign out of Windows once. Clicking KakaoTalk's `X` button only hides it to the system tray, so quit it from the tray icon and relaunch.
+
+## Usage tips and uninstall
+
+- **Everyday use**: press `Right Alt` (or the Hangul key) to toggle between English and Korean. The taskbar `A` / `가` indicator shows the active mode.
+- **Cleaning up other input methods (optional)**: existing IMEs remain installed. Remove any you do not need from Windows Settings (`Time & language > Language & region > Korean > Options`), or run `just ime-prune` from a cloned repo.
+- **`Right Alt` not toggling on LG Gram or Korean laptops**: see the step-by-step diagnosis in [`docs/troubleshooting-right-alt.md`](./docs/troubleshooting-right-alt.md) (in Korean).
+- **Block/box instead of a dotted underline in Windows 11 Notepad**: this is expected. The IME keeps an interim character selection (`fInterimChar`) enabled so final consonant (batchim) composition stays reliable in 32-bit apps like KakaoTalk, and Notepad renders that state as a block.
+
+To uninstall every variant without cloning the repository, run these two lines in PowerShell (pass `-Variant <name>` instead of `-All` to remove a single variant). If you opted into the base layout, uninstalling restores the backed-up driver automatically and needs one reboot or sign-out.
+
+```powershell
+irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/uninstall.ps1 -OutFile "$env:TEMP\colemak-uninstall.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\colemak-uninstall.ps1" -All
+```
+
+For an emergency rollback of `LayerDriver KOR`, run this in an elevated PowerShell and reboot:
+
+```powershell
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters' -Name 'LayerDriver KOR' -Value 'kbd103.dll'
+```
 
 ## How it works
 
@@ -28,108 +105,28 @@ Colemak Hangul Win is a native Windows TSF (Text Services Framework) IME written
   </picture>
 </p>
 
-The architecture has three layers. `colemak-hangul-win-core` generates all 47 ANSI-104 key mappings and the 17-key Colemak `VK_*`/scancode shortcut bijection from [`spec/colemakp.json`](./spec/colemakp.json) at build time, running the Dubeolsik automata, the 13-key `colemakp` Shift-swap consistency in Hangul mode (`` `1234567890 `` + `[ ]`), atomic composing-`Space` commit, and `Right Alt` tap/chord logic. `colemak-hangul-win-tsf` wraps that engine as a shared x64 and 32-bit (WOW64) COM `rlib` with `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `ITfDisplayAttributeProvider`, `ITfEditSession` (`fInterimChar` selection and `Ok(TF_E_SYNCHRONOUS)` async retry for KakaoTalk and CUAS hosts), a thread-local `WH_GETMESSAGE` hook for `Ctrl+*`/`Alt+*` shortcuts, and a taskbar `A`/`가` `ITfLangBarItemButton`. For OS-global hotkeys (`Win+Shift+S`, `Win+E`) and password fields (`ES_PASSWORD`), an opt-in installer flag swaps `LayerDriver KOR` to a `kbd103.dll`-compatible native layout DLL from `kbd/`.
+The architecture has three layers. `colemak-hangul-win-core` generates the 47-key ANSI-104 mappings and 17-key Colemak `VK_*`/scancode shortcut bijection from [`spec/colemakp.json`](./spec/colemakp.json) at build time, running the Dubeolsik automata, the 13-key `colemakp` Shift-swap rule in Hangul mode (`` `1234567890 `` + `[ ]`), atomic composing-`Space` commit, and `Right Alt` tap/chord logic. `colemak-hangul-win-tsf` wraps that engine into an x64 and 32-bit (WOW64) COM `rlib` with `ITfTextInputProcessorEx`, `ITfKeyEventSink`, `ITfDisplayAttributeProvider`, `ITfEditSession` (`fInterimChar` selection and `Ok(TF_E_SYNCHRONOUS)` async retry for KakaoTalk and CUAS hosts), a thread-local `WH_GETMESSAGE` hook for `Ctrl+*`/`Alt+*` shortcuts, and a taskbar `A`/`가` `ITfLangBarItemButton`.
 
-Hangul composition exposes underline attributes via `ITfDisplayAttributeProvider`, while keeping `fInterimChar` enabled for KakaoTalk and CUAS compatibility, so RichEdit hosts such as Windows 11 Notepad may show an interim box instead of an underline. See [`docs/windows-architecture.md`](./docs/windows-architecture.md) for the full Windows 11 compatibility notes (in Korean).
+When `-InstallBaseLayout` is enabled, the installer swaps `LayerDriver KOR` to a native KBD DLL from `kbd/`. It auto-detects the `103` / `101a` (101-key Type 1) / `101b` (101-key Type 2) ABI from `OriginalLayerDriverKOR` -> `LayerDriver KOR` -> `OverrideKeyboardSubtype` to preserve Hangul/Hanja keys, and restores `00000412\Layout File` to `KBDKOR.DLL` (after backing up any override). See [`docs/windows-architecture.md`](./docs/windows-architecture.md) for full Windows 11 compatibility notes (in Korean).
 
-## Variants
+## Development and building from source
 
-Install a single DLL for zero clutter, or install multiple variants side by side and switch with `Win+Space`.
+### Variant crate and DLL mapping
 
-| Crate | TSF DLL (x64 / x86) | Optional kernel KBD DLL | Windows display name | English layout | `CapsLock` |
-| --- | --- | --- | --- | --- | --- |
-| `colemakp-capslock-unmapped` | `colemakp_capslock_unmapped.dll` | `colemakp_kr_kbd.dll` | `Colemakp Hangul` | `colemakp` | Passed through untouched |
-| `colemak-capslock-unmapped` | `colemak_capslock_unmapped.dll` | `colemak_kr_kbd.dll` | `Colemak Hangul` | `colemak` | Passed through untouched |
-| `colemakp-capslock-to-backspace` | `colemakp_capslock_to_backspace.dll` | `colemakp_caps_kr_kbd.dll` | `Colemakp Hangul (Caps->Bksp)` | `colemakp` | Backspace (`Shift+CapsLock` toggles Caps) |
-| `colemak-capslock-to-backspace` | `colemak_capslock_to_backspace.dll` | `colemak_caps_kr_kbd.dll` | `Colemak Hangul (Caps->Bksp)` | `colemak` | Backspace (`Shift+CapsLock` toggles Caps) |
+| Crate | TSF DLL (x64 / x86) | Optional kernel KBD DLL | Windows display name |
+| --- | --- | --- | --- |
+| `colemakp-capslock-unmapped` | `colemakp_capslock_unmapped.dll` | `colemakp_kr_kbd.dll` | `Colemakp Hangul` |
+| `colemak-capslock-unmapped` | `colemak_capslock_unmapped.dll` | `colemak_kr_kbd.dll` | `Colemak Hangul` |
+| `colemakp-capslock-to-backspace` | `colemakp_capslock_to_backspace.dll` | `colemakp_caps_kr_kbd.dll` | `Colemakp Hangul (Caps->Bksp)` |
+| `colemak-capslock-to-backspace` | `colemak_capslock_to_backspace.dll` | `colemak_caps_kr_kbd.dll` | `Colemak Hangul (Caps->Bksp)` |
 
-## Quickstart
+### Build prerequisites
 
-Local builds require Rust **MSRV `1.88+`** and `rustup target add i686-pc-windows-msvc` for 32-bit WOW64 DLLs. Building or verifying the optional native KBD DLLs under `kbd/` requires Visual Studio Build Tools (MSVC x64/x86) and Python 3.10+.
+- Rust **MSRV `1.88+`** (`edition = "2024"`)
+- `rustup target add i686-pc-windows-msvc` for 32-bit WOW64 DLLs
+- Visual Studio Build Tools (MSVC x64/x86) and Python 3.10+ for building or verifying native KBD DLLs under `kbd/`
 
-```sh
-just --choose
-cargo test --workspace
-cargo build --workspace
-cargo run -p colemak-hangul-win-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
-```
-
-Check, build, and verify the optional native kernel KBD DLLs:
-
-```powershell
-python kbd/generate_kbd.py --check
-pwsh -NoLogo -NoProfile -File kbd/build_kbd.ps1
-python kbd/verify_kbd.py
-```
-
-Use `--capslock-to-backspace` with `simulate` to test the CapsLock-to-Backspace variants, or inspect any keymap with `keymap --profile <qwerty|colemak|colemakp>`.
-
-## Proof
-
-Verified tests, typing simulation, TSF PE exports, and native KBD DLL checks on Windows 11 (`rustc 1.94.1`, MSRV `1.88+`):
-
-```text
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s  # colemak-hangul-win-core
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s   # colemak-hangul-win-tsf
-
-KeyG               mode=Hangul  committed="" composing=Some('ㅎ')
-KeyK               mode=Hangul  committed="" composing=Some('하')
-KeyS               mode=Hangul  committed="" composing=Some('한')
-KeyR               mode=Hangul  committed="한" composing=Some('ㄱ')
-KeyM               mode=Hangul  committed="" composing=Some('그')
-KeyF               mode=Hangul  committed="" composing=Some('글')
-AltRight           mode=English committed="글" composing=None
-Digit1             mode=English committed="!" composing=None
-BracketLeft        mode=English committed="{" composing=None
-KeyE               mode=English committed="f" composing=None
-KeyK               mode=English committed="e" composing=None
-Final output: 한글!{fe
-
-# x64 + i686 WOW64 TSF DLLs (8 DLLs)
-OK: target/release/colemakp_capslock_unmapped.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
-OK: target/i686-pc-windows-msvc/release/colemakp_capslock_unmapped.dll exports ['DllCanUnloadNow', 'DllGetClassObject', 'DllMain', 'DllRegisterServer', 'DllUnregisterServer']
-# (... all 4 variants verified on both x64 and x86 with the same 5 entry points)
-
-# python kbd/verify_kbd.py (4 x64 + 4 wow64)
-OK: colemak_kr_kbd.dll verified (47/47 colemak keys, AltGr=off, KBD_VERSION=1, dwType=8/6, CapsLock_VK=0x14, E0_38=0x01A5, E0_F1=0x0519, E0_F2=0x0515, NLS=ok)
-OK: wow64/colemak_kr_kbd.dll PE native (subsystem=1, checksum!=0, .data)
-OK: colemakp_kr_kbd.dll verified (47/47 colemakp keys, AltGr=off, KBD_VERSION=1, dwType=8/6, CapsLock_VK=0x14, E0_38=0x01A5, E0_F1=0x0519, E0_F2=0x0515, NLS=ok)
-OK: wow64/colemakp_kr_kbd.dll PE native (subsystem=1, checksum!=0, .data)
-OK: colemak_caps_kr_kbd.dll verified (47/47 colemak keys, AltGr=off, KBD_VERSION=1, dwType=8/6, CapsLock_VK=0x8, E0_38=0x01A5, E0_F1=0x0519, E0_F2=0x0515, NLS=ok)
-OK: wow64/colemak_caps_kr_kbd.dll PE native (subsystem=1, checksum!=0, .data)
-OK: colemakp_caps_kr_kbd.dll verified (47/47 colemakp keys, AltGr=off, KBD_VERSION=1, dwType=8/6, CapsLock_VK=0x8, E0_38=0x01A5, E0_F1=0x0519, E0_F2=0x0515, NLS=ok)
-OK: wow64/colemakp_caps_kr_kbd.dll PE native (subsystem=1, checksum!=0, .data)
-```
-
-## Manual registration
-
-Automated builds never modify the Windows Registry. To install prebuilt x64 and x86/WOW64 DLLs from GitHub Releases without Rust, Git, or `just` (verifies SHA-256 and clears Mark-of-the-Web before `regsvr32`):
-
-```powershell
-irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
-```
-
-The default install leaves `LayerDriver KOR` unchanged. To pick a different variant or tag, set environment variables first:
-
-```powershell
-$env:COLEMAK_HANGUL_WIN_VARIANT = "colemak-capslock-to-backspace"
-irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
-```
-
-### Optional: Replace Kernel Korean Base Layout (`LayerDriver KOR`)
-
-On Windows 11, when a Korean TSF IME (`type=1`) is active, the kernel (`win32k`) routes `0x04120412` through `i8042prt\Parameters\LayerDriver KOR` (`kbd103.dll` / `kbd101a.dll` / `kbd101b.dll`). Without replacing it, OS-global hotkeys such as `Win+Shift+S` and password fields (`ES_PASSWORD`, where TSF is disabled) stay on physical QWERTY positions. Opt in to swap `LayerDriver KOR` to the matching native layout. The installer auto-detects `103` / `101a` (101-key Type 1) / `101b` (101-key Type 2, including SharpKeys `Right Alt -> Right Ctrl` setups) from `OriginalLayerDriverKOR` → `LayerDriver KOR` → `OverrideKeyboardSubtype` so Hangul/Hanja key mappings are preserved (the original driver is backed up to `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR` and automatically restored by `uninstall.ps1`; **1 reboot or sign-out** is required to apply or revert):
-
-```powershell
-$env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"
-irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
-```
-
-Key installer flags: `-Variant <name>`, `-InstallBaseLayout`, `-BaseLayoutType <auto|103|101a|101b>`, `-SkipWow64`, `-DryRun`, `-Tag <tag>`.
-
-If `Right Alt` (Han/Eng) toggling does not work on an LG Gram or other Korean laptop (`00000412\Layout File` override, SharpKeys `Right Alt -> Right Ctrl`, or `101a`/`101b` ABI mismatch), see [`docs/troubleshooting-right-alt.md`](./docs/troubleshooting-right-alt.md) (in Korean).
-
-From a cloned repository, use the `just` recipes below. Every install recipe self-elevates only the file copy to `C:\Program Files\ColemakHangulWin` (plus `System32`/`SysWOW64` when opted in) and `regsvr32`, keeping existing IMEs such as Nalgaeset intact:
+### Install, uninstall, and release `just` recipes
 
 ```sh
 just install-remote-bin
@@ -138,15 +135,45 @@ just install
 just install-with-base-layout
 just uninstall
 just uninstall-all
+just ime-prune
 ```
 
-Per-variant recipes are also available in `just --choose` (for example `just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, or `just uninstall-colemak_capslock_to_backspace`). For immediate rollback of `LayerDriver KOR` in an elevated PowerShell (followed by a reboot):
+Per-variant recipes (such as `just install-remote-colemakp_capslock_unmapped`, `just install-colemakp_capslock_unmapped`, or `just uninstall-colemak_capslock_to_backspace`) and release recipes (`just gh-release-dry-run`, `just gh-release`, `just gh-release-local`) are listed under `just --choose`.
+
+### Key installer flags
+
+- Shared by `scripts/install-release.ps1` and `scripts/install.ps1`: `-Variant <name>`, `-InstallBaseLayout`, `-BaseLayoutType <auto|103|101a|101b>`, `-SkipWow64`
+- `scripts/install-release.ps1` only: `-DryRun`, `-Tag <tag>` (also supports env vars `COLEMAK_HANGUL_WIN_VARIANT`, `COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT`, `COLEMAK_HANGUL_WIN_BASE_LAYOUT_TYPE`, `COLEMAK_HANGUL_WIN_TAG`)
+
+### Tests, lints, and simulation
+
+```sh
+just --choose
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build --workspace
+cargo run -p colemak-hangul-win-cli -- simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK
+```
+
+Pass `--capslock-to-backspace` to `simulate` for the CapsLock-to-Backspace variants, or inspect any layout with `keymap --profile <qwerty|colemak|colemakp>`.
+
+Check, build, and verify the native kernel KBD DLLs:
 
 ```powershell
-Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters' -Name 'LayerDriver KOR' -Value 'kbd103.dll'
+python kbd/generate_kbd.py --check
+pwsh -NoLogo -NoProfile -File kbd/build_kbd.ps1
+python kbd/verify_kbd.py
 ```
 
-## Development and license
+### Verification summary
+
+- `colemak-hangul-win-core`: `26 passed`
+- `colemak-hangul-win-tsf`: `10 passed`
+- CLI simulation (`simulate --profile colemakp --mode ko KeyG KeyK KeyS KeyR KeyM KeyF AltRight Digit1 BracketLeft KeyE KeyK`): `한글!{fe`
+- TSF DLL PE exports (4 variants x x64/x86 = 8 DLLs): `DllCanUnloadNow`, `DllGetClassObject`, `DllMain`, `DllRegisterServer`, `DllUnregisterServer`
+- `kbd/verify_kbd.py`: verifies PE native flags, `KBDTABLES`, and `KBDNLSTABLES` for the 4 x64 and 4 wow64 `103` DLLs (`101a`/`101b` generated sources also live in `kbd/src/`)
+
+### Directory layout
 
 ```text
 spec/
@@ -181,14 +208,7 @@ scripts/
 assets/readme/                           # Light/dark Pure SVGs, demo GIFs, and diagram source
 ```
 
-Run lint checks before committing, or preview and cut a release:
-
-```sh
-cargo clippy --workspace --all-targets -- -D warnings
-just gh-release-dry-run
-just gh-release
-just gh-release-local
-```
+### Related projects
 
 - Layout specification SSOT and global English-only Windows/Linux implementations (no Right-Alt Hangul toggle): [vimkim/colemakp](https://github.com/vimkim/colemakp)
 - Linux Korean sibling implementation: [vimkim/colemak-hangul-linux](https://github.com/vimkim/colemak-hangul-linux)
