@@ -10,6 +10,9 @@
 
 Colemak Hangul Win combines Colemak or Colemakp English typing with Korean Dubeolsik in a single Windows input method. Press `Right Alt` (or the Hangul key) to switch between English and Korean in both 64-bit apps and 32-bit apps like KakaoTalk. There is no background daemon, no settings app, and your existing input methods stay untouched.
 
+> [!TIP]
+> **Using Linux?** Check out the companion project [vimkim/colemak-hangul-linux](https://github.com/vimkim/colemak-hangul-linux). It brings the same keymap and `Right Alt` Hangul switching to Ubuntu, Rocky Linux, Fedora, Arch Linux, and more with `fcitx5` or `kime`, installed cleanly under `$HOME` without touching system files.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/demo-dark.gif">

@@ -10,6 +10,9 @@
 
 Colemak 또는 Colemakp 영문 자판과 한글 두벌식을 Windows 입력기 하나로 묶었습니다. `Right Alt`(한영키)로 한영을 바로 전환하고, 64비트 앱은 물론 카카오톡 같은 32비트 앱에서도 그대로 동작합니다. 백그라운드 상주 프로그램이나 별도 설정 창이 없고, 기존에 쓰던 입력기도 지우지 않습니다.
 
+> [!TIP]
+> **Linux 사용자라면** 자매 프로젝트 [vimkim/colemak-hangul-linux](https://github.com/vimkim/colemak-hangul-linux)를 참고해 보세요. Ubuntu, Rocky Linux, Fedora, Arch Linux 등 여러 배포판과 `fcitx5`/`kime` 환경에서 시스템 파일 수정 없이 같은 키 배열과 `Right Alt` 한영 전환을 쓸 수 있습니다.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/demo-dark.gif">
