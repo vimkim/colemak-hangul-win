@@ -2,6 +2,7 @@
 name = "colemak-hangul-win-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 colemak-hangul-win-core = { path = "../colemak-hangul-win-core" }
