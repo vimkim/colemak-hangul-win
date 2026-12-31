@@ -18,6 +18,12 @@ Colemak 또는 Colemakp 영문 자판과 한글 두벌식을 Windows 입력기 �
   </picture>
 </p>
 
+## 만든 배경
+
+Windows에서 Colemak과 두벌식 한글을 함께 쓰려고 여러 조합을 시도해 봤습니다. 제작자는 2015년부터 MSKLC 1.4와 날개셋 입력기 조합으로 `colemakp`를 써 왔지만, 2026년 12월부터 발생한 Windows 버그로 기존 방식이 제대로 동작하지 않게 되면서 결국 Rust로 네이티브 Windows TSF 한글 입력기를 직접 만들었습니다.
+
+Windows 기본 한글 IME 조합과 달리 한국어 단일 입력기 안에서 `Right Alt`(한/영) 키로 Colemak/Colemakp과 KS X 5002 두벌식을 바로 전환합니다. 한글 입력 상태에서도 `Ctrl`/`Alt` 단축키가 QWERTY가 아닌 Colemak 위치 기준으로 동작하고, 복잡한 설정 없이 기본 Windows 한글 IME와 가장 가까운 사용감을 줍니다. Windows와 Linux 실사용을 바탕으로 오픈소스로 유지보수하고 있으며, 버그 제보나 기능 개선 요청은 [GitHub Issues](https://github.com/vimkim/colemak-hangul-win/issues)에 남겨 주세요.
+
 ## 나에게 맞는 옵션 고르기
 
 설치 전에 아래 세 가지만 정하면 됩니다.

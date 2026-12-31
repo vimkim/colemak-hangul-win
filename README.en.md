@@ -18,6 +18,12 @@ Colemak Hangul Win combines Colemak or Colemakp English typing with Korean Dubeo
   </picture>
 </p>
 
+## Why this exists
+
+Pairing Colemak with Korean Dubeolsik on Windows has always meant juggling workarounds. I used `colemakp` with MSKLC 1.4 and the Nalgaeset IME starting in 2015, until a Windows bug in December 2026 broke that setup and pushed me to build a native Windows TSF IME in Rust from scratch.
+
+Unlike stacking the built-in Microsoft Korean IME with separate layouts, a single Korean input method switches directly between Colemak/Colemakp and KS X 5002 Dubeolsik with `Right Alt` (Han/Eng). `Ctrl`/`Alt` shortcuts keep working at Colemak positions even in Hangul mode, and everyday typing feels close to the default Windows Korean IME without complex configuration. This project is open source and maintained from daily Windows and Linux use; report bugs or suggest features in [GitHub Issues](https://github.com/vimkim/colemak-hangul-win/issues).
+
 ## Choose your options
 
 Pick three simple options before installing:
