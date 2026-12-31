@@ -288,7 +288,7 @@ impl ITfKeyEventSink_Impl for ColemakHangulWinTextService_Impl {
 
     fn OnTestKeyDown(
         &self,
-        _pic: Ref<'_, ITfContext>,
+        pic: Ref<'_, ITfContext>,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Result<BOOL> {
@@ -296,7 +296,22 @@ impl ITfKeyEventSink_Impl for ColemakHangulWinTextService_Impl {
             let sc = extract_scancode(lparam);
             let vk = wparam.0 as u16;
             let mods = read_modifiers();
-            self.state.borrow().engine.will_handle_key_down(sc, vk, mods)
+            let (eaten, flushed) = {
+                let mut st = self.state.borrow_mut();
+                if st.engine.will_handle_key_down(sc, vk, mods) {
+                    (true, None)
+                } else if st.engine.should_flush_on_passthrough_key_down(sc, vk, mods) {
+                    (false, st.engine.flush())
+                } else {
+                    (false, None)
+                }
+            };
+            if let Some(ch) = flushed
+                && let Ok(ctx) = pic.ok()
+            {
+                let _ = self.request_edit_session(ctx, ch.to_string(), None);
+            }
+            eaten
         }))
         .unwrap_or(false);
         Ok(if eaten { TRUE } else { FALSE })

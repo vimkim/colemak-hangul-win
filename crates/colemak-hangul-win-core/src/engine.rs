@@ -158,6 +158,26 @@ impl InputEngine {
         keymap::mapping_by_scancode(scancode).is_some()
     }
 
+    /// Returns `true` if a key-down that `will_handle_key_down` passes through
+    /// should flush an active Hangul composition before reaching the host app
+    /// (e.g. `Ctrl+*`, `Alt+*`, `Win+*`, arrows, `Enter`, `Delete`, `Home`, `End`, `Tab`, `Esc`).
+    ///
+    /// In TSF, returning `FALSE` from `OnTestKeyDown` skips `OnKeyDown`, so hosts
+    /// that do not terminate composition on shortcuts like `Ctrl+A` (e.g. Qt6 /
+    /// KakaoTalk) would otherwise leave `hangul` composing and cause a following
+    /// `Backspace` to be eaten instead of deleting the selection.
+    pub fn should_flush_on_passthrough_key_down(
+        &self,
+        scancode: u16,
+        vk: u16,
+        mods: Modifiers,
+    ) -> bool {
+        if !self.hangul.is_composing() || self.will_handle_key_down(scancode, vk, mods) {
+            return false;
+        }
+        !(scancode == SC_CAPSLOCK && !mods.ctrl && !mods.alt && !mods.win)
+    }
+
     /// Stateless predicate for TSF `OnTestKeyUp` so `Right Alt` / Hangul key releases
     /// are always consumed and never activate the host window's menu bar.
     pub fn will_handle_key_up(&self, scancode: u16, vk: u16) -> bool {
@@ -730,5 +750,46 @@ mod tests {
         assert_eq!(engine.on_key_down(sc("Digit1"), 0, shift).committed, "!");
         assert_eq!(engine.on_key_down(sc("BracketLeft"), 0, none).committed, "[");
         assert_eq!(engine.on_key_down(sc("BracketLeft"), 0, shift).committed, "{");
+    }
+
+    #[test]
+    fn passthrough_key_down_flushes_composition_for_shortcuts_and_navigation() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        engine.set_mode(InputMode::Hangul);
+        let none = Modifiers::default();
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+
+        for code in ["KeyD", "KeyK", "KeyS", "KeyS", "KeyU", "KeyD"] {
+            engine.on_key_down(sc(code), 0, none);
+        }
+        assert_eq!(engine.composing(), Some('녕'));
+
+        assert!(engine.should_flush_on_passthrough_key_down(0x1D, 0x11, ctrl));
+        assert!(engine.should_flush_on_passthrough_key_down(sc("KeyA"), 'A' as u16, ctrl));
+        assert!(engine.should_flush_on_passthrough_key_down(0x1C, 0x0D, none));
+        assert!(engine.should_flush_on_passthrough_key_down(0xE04B, 0x25, none));
+        assert!(engine.should_flush_on_passthrough_key_down(0xE053, 0x2E, none));
+
+        assert!(!engine.should_flush_on_passthrough_key_down(SC_LSHIFT, VK_SHIFT, shift));
+        assert!(!engine.should_flush_on_passthrough_key_down(SC_BACKSPACE, 0x08, none));
+        assert!(!engine.should_flush_on_passthrough_key_down(SC_SPACE, 0x20, none));
+        assert!(!engine.should_flush_on_passthrough_key_down(SC_RALT, VK_RMENU, alt));
+        assert!(!engine.should_flush_on_passthrough_key_down(SC_CAPSLOCK, 0x14, none));
+
+        assert_eq!(engine.flush(), Some('녕'));
+        assert_eq!(engine.composing(), None);
+        assert!(!engine.will_handle_key_down(SC_BACKSPACE, 0x08, none));
+        assert!(!engine.should_flush_on_passthrough_key_down(sc("KeyA"), 'A' as u16, ctrl));
     }
 }
