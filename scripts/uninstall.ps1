@@ -176,6 +176,9 @@ if ($needsRestoreDriver) {
     if ($backupProps -and $null -ne $backupProps.$backupValueName) {
         Remove-ItemProperty -LiteralPath $backupKey -Name $backupValueName -ErrorAction SilentlyContinue
     }
+    if ($backupProps -and $null -ne $backupProps.Original0412LayoutFile) {
+        Remove-ItemProperty -LiteralPath $backupKey -Name "Original0412LayoutFile" -ErrorAction SilentlyContinue
+    }
     if (Test-Path -LiteralPath $backupKey) {
         $remaining = (Get-Item -LiteralPath $backupKey).Property
         $subKeys = (Get-Item -LiteralPath $backupKey).SubKeyCount

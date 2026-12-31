@@ -372,6 +372,23 @@ if ($SourceKbdX64 -and $KbdDllName -and (Test-Path -LiteralPath $SourceKbdX64)) 
         Write-Host "Backed up LayerDriver KOR '$origDriver' -> $backupKey\$backupValueName"
     }
 
+    $korLayoutKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts\00000412"
+    $korLayoutProps = Get-ItemProperty -LiteralPath $korLayoutKey -ErrorAction SilentlyContinue
+    if ($korLayoutProps -and $korLayoutProps.'Layout File' -and ([string]$korLayoutProps.'Layout File' -ine "KBDKOR.DLL")) {
+        $current0412File = [string]$korLayoutProps.'Layout File'
+        $backup0412Name = "Original0412LayoutFile"
+        $backupProps0412 = Get-ItemProperty -LiteralPath $backupKey -ErrorAction SilentlyContinue
+        $hasBackup0412 = ($null -ne $backupProps0412) -and ($null -ne $backupProps0412.$backup0412Name) -and (-not [string]::IsNullOrWhiteSpace([string]$backupProps0412.$backup0412Name))
+        if (-not $hasBackup0412) {
+            if (-not (Test-Path -LiteralPath $backupKey)) {
+                New-Item -Path $backupKey -Force | Out-Null
+            }
+            Set-ItemProperty -LiteralPath $backupKey -Name $backup0412Name -Value $current0412File -Type String
+        }
+        Set-ItemProperty -LiteralPath $korLayoutKey -Name "Layout File" -Value "KBDKOR.DLL" -Type String
+        Write-Host "Restored 00000412\Layout File '$current0412File' -> 'KBDKOR.DLL' (custom Layout File bypasses LayerDriver KOR and may inject AltGr Ctrl)"
+    }
+
     Set-ItemProperty -LiteralPath $i8042Key -Name "LayerDriver KOR" -Value $KbdDllName -Type String
     Write-Host "Set LayerDriver KOR = $KbdDllName (reboot or sign out/in required to reload 0x04120412 for Win+* hotkeys and password fields)"
 }

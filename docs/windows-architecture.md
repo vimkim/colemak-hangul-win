@@ -89,6 +89,7 @@ Windows 11에서 한국어 TSF IME(`type=1`)가 활성화되면 `ctfmon.exe`는 
   - `101b` (`kbd101b.dll`, `_101b`, SharpKeys `Right Alt -> Right Ctrl` 환경 포함): `dwSubType = 4`, `E0 0x1D = 0x0515` (한영), `E0 0x38 = 0x0519` (한자)
 - **백업 및 자동 복원**:
   - 설치 시 기존 `LayerDriver KOR` 값이 `colemak*_kr_kbd.dll`이 아니면 `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR`에 백업합니다 (비어 있으면 기본값 `kbd103.dll`).
+  - 설치 시 `HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts\00000412\Layout File`이 `KBDKOR.DLL`이 아니면(예: 과거 `colemakp.dll` 덮어쓰기) `Original0412LayoutFile`에 백업 후 `KBDKOR.DLL`로 복원해 `LayerDriver KOR` 우회 및 AltGr 가상 `VK_LCONTROL` 주입을 방지합니다.
   - `scripts/uninstall.ps1` 실행 시 현재 `LayerDriver KOR`이 제거 대상 DLL이면 백업값으로 복원하고 백업 키를 정리합니다.
   - 이전 `a0010412` 대체 레이아웃 실험 흔적이 남아 있으면 설치/제거 시 함께 정리합니다.
 - **주의사항**:
