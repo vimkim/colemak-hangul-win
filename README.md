@@ -127,6 +127,8 @@ irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/ins
 
 주요 설치 플래그: `-Variant <name>`, `-InstallBaseLayout`, `-BaseLayoutType <auto|103|101a|101b>`, `-SkipWow64`, `-DryRun`, `-Tag <tag>`.
 
+LG Gram 등 한국어 노트북에서 `Right Alt`(한/영) 전환이 안 될 때(`00000412\Layout File` 덮어쓰기, SharpKeys `Right Alt → Right Ctrl`, `101a`/`101b` ABI 불일치)는 [`docs/troubleshooting-right-alt.md`](./docs/troubleshooting-right-alt.md)를 참고하세요.
+
 저장소를 클론한 상태에서는 아래 `just` 레시피를 사용합니다. 모든 설치 레시피는 `C:\Program Files\ColemakHangulWin`(및 옵트인 시 `System32`/`SysWOW64`) 복사와 `regsvr32` 단계만 UAC로 권한을 요청하며 기존 입력기(날개셋 등)는 그대로 유지됩니다.
 
 ```sh
@@ -165,6 +167,7 @@ kbd/
   src/                                   # Generated C sources, header, and .def
 docs/
   windows-architecture.md                # x64/WOW64, CUAS Hangul, and LayerDriver KOR deep dive
+  troubleshooting-right-alt.md           # LG Gram / Korean laptop Right Alt troubleshooting
 .github/workflows/
   ci.yml                                 # Windows test, clippy, KBD & x64/x86 release build, PE checks
   release.yml                            # Tag-triggered Windows release workflow (35 assets)

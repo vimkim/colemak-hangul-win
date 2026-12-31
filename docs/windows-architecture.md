@@ -131,4 +131,5 @@ pwsh -NoLogo -NoProfile -File scripts/ime-prune.ps1 -Status
 ```
 
 - 구 `ColemakKRW`(`v0.1.0`) 디렉터리나 업데이트 전 잠긴 `*.old.*` DLL 파일은 실행 중인 앱이 내려간 뒤(재부팅 후) 삭제할 수 있습니다.
+- LG Gram 등 한국어 노트북에서 `Right Alt`(한/영) 전환이 동작하지 않을 때의 점검 순서(`00000412\Layout File`, SharpKeys `Scancode Map`, `101a`/`101b` ABI)는 [`docs/troubleshooting-right-alt.md`](./troubleshooting-right-alt.md)를 참고하세요.
 - 영문 전용 글로벌 레이아웃(`en-US`, 한영 전환 없음)이 필요하다면 자매 저장소 [vimkim/colemakp](https://github.com/vimkim/colemakp)를 참고하세요.
