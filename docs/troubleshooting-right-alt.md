@@ -1,6 +1,6 @@
 # Right Alt(한/영) 전환 트러블슈팅 (LG Gram 및 한국어 노트북)
 
-Colemak Hangul Win 설치 후 영문(Colemak / Colemakp) 입력은 되는데 `Right Alt` / `한/영` 키로 한영 전환이 되지 않을 때의 진단 순서와 해결 방법입니다. LG Gram(`16ZD90S-GX5VK`, [#8](https://github.com/vimkim/colemak-hangul-win/issues/8), `v0.5.1`) 실측 사례를 기준으로 정리했습니다.
+Colemak Hangul Win 설치 후 영문(Colemak / Colemakp) 입력은 되는데 `Right Alt` / `한/영` 키로 한영 전환이 되지 않을 때의 진단 순서와 해결 방법입니다. LG Gram(`16ZD90S-GX5VK`, [#8](https://github.com/vimkim/colemak-hangul-win/issues/8), [#9](https://github.com/vimkim/colemak-hangul-win/issues/9), `v0.5.1`) 실측 사례를 기준으로 정리했습니다.
 
 - 아키텍처 개요: [`docs/windows-architecture.md`](./windows-architecture.md)
 - 관련 릴리스: [`v0.5.1`](https://github.com/vimkim/colemak-hangul-win/releases/tag/v0.5.1) (`103` / `101a` / `101b` KBD DLL 자동 감지 + `00000412\Layout File` 가드)
@@ -44,7 +44,46 @@ pwsh -NoLogo -NoProfile -File scripts/ime-prune.ps1 -Status
 - `KeyboardType` = **`8`** (`34668816` 같은 큰 숫자가 나오면 커스텀 MSKLC DLL이 `00000412`를 가로채고 있음)
 - `KeyboardSubType`: `0` (`kbd101a` / `*_101a.dll`), `4` (`kbd101b` / `*_101b.dll`), `6` (`kbd103` / 기본 `*_kr_kbd.dll`)
 
-## 3. 원인별 진단 및 해결
+## 3. 실시간 키 이벤트 캡처 (`WH_KEYBOARD_LL` + `RAWINPUT`)
+
+다른 PC나 키보드에서 증상이 재현될 때, 실제로 어떤 스캔코드와 가상 키(VK), 장치 경로가 들어오는지 [`scripts/capture-keys.py`](../scripts/capture-keys.py)로 확인할 수 있습니다(표준 라이브러리 `ctypes`만 사용하므로 관리자 권한이나 추가 패키지가 필요 없습니다).
+
+```powershell
+# 기본 15초 캡처
+python scripts/capture-keys.py --seconds 15
+
+# Ctrl+C로 종료할 때까지 캡처 / 전체 장치 경로 출력
+python scripts/capture-keys.py --seconds 0 --full-device
+```
+
+캡처가 시작되면 문제가 되는 `Right Alt` / `한/영` 키(필요하면 외장 키보드와 노트북 내장 키보드를 차례로)를 2~3번 눌러 아래 표와 비교합니다.
+
+### 캡처 결과 판별표
+
+| 상태 / 원인 | `RAWINPUT` (`RAW`) | `WH_KEYBOARD_LL` (`LL`) | 해석 / 조치 |
+| --- | --- | --- | --- |
+| 정상 (`101a`, 내장/외장 공통) | `MakeCode=0x0038 Flags=0x0002 VKey=0x0015 Msg=0x0100` | `Msg=0x0100 vk=0x15 scan=0x0038 flags=0x01` | `E0 0x38`이 `VK_HANGUL (0x15)` / `WM_KEYDOWN`으로 정상 변환됨 |
+| 전용 한/영 키 (`103/106` 키보드) | `MakeCode=0x0072` 또는 `0x00F2` → `VKey=0x0015` | `vk=0x15` | `103` / `101a` / `101b` 모두 동작 |
+| AltGr 가상 Ctrl 주입 (**원인 1**) | — | `vk=0xA2 scan=0x021D` 직후 `vk=0xA5 scan=0x0038 C=1(L=1,R=0)` | `00000412\Layout File`이 커스텀 MSKLC DLL로 덮여 있음 → `KBDKOR.DLL` 복원 |
+| SharpKeys `E038 → E01D` + `103` 충돌 (**원인 2**) | `MakeCode=0x0038 Flags=0x0002` | `vk=0xA3 scan=0x001D` (`VK_RCONTROL`) | `Scancode Map` 매핑과 `kbd103` ABI 불일치 → SharpKeys 핵 제거 또는 `101b` 사용 |
+| `kbd103`에서 `E0 0x38 → VK_RMENU` (`#9`, **원인 3**) | `MakeCode=0x0038 Flags=0x0002 VKey=0x0012 Msg=0x0104` | `Msg=0x0104 vk=0xA5 scan=0x0038 flags=0x21` (가상 `VK_LCONTROL` 없음) | `WM_SYSKEYDOWN` 경로에서 미전환 → `101a` 전환 권장 |
+
+### 내장 PS/2 (`ACPI`) vs 외장 USB (`HID`) 키보드 실측 비교
+
+LG Gram(`16ZD90S-GX5VK`)에 `colemakp_kr_kbd_101a.dll`을 적용한 상태에서 내장 키보드와 외장 USB 키보드를 함께 캡처한 결과, 두 장치가 완전히 동일한 이벤트를 발생시켰습니다.
+
+| 장치 | `Dev` 경로 | `RAW` | `LL` |
+| --- | --- | --- | --- |
+| 외장 USB 키보드 | `\\?\HID#VID_FFFE&PID_004B&MI_02&Col04#9&3782d70&0&0003` | `MakeCode=0x0038 Flags=0x0002 VKey=0x0015 Msg=0x0100` | `Msg=0x0100 vk=0x15 scan=0x0038 flags=0x01 hkl=0x04120412` |
+| 노트북 내장 키보드 | `\\?\ACPI#MSFT0001#4&edd0aa9&0` | `MakeCode=0x0038 Flags=0x0002 VKey=0x0015 Msg=0x0100` | `Msg=0x0100 vk=0x15 scan=0x0038 flags=0x01 hkl=0x04120412` |
+
+다른 PC에서 디버깅할 때 참고할 점:
+
+- 많은 ANSI 104 / 커스텀 외장 키보드는 전용 한/영 스캔코드(`0x72` / `0xF2`)가 아니라 물리적으로 `E0 0x38`(`Right Alt`)을 보냅니다.
+- Windows는 현재 `0x04120412`에 연결된 `LayerDriver KOR`을 내장 PS/2(`ACPI`)와 외장 USB(`HID`) 키보드 양쪽에 동일하게 적용하므로, `101a`로 맞추면 두 키보드에서 한영 전환 동작이 일치합니다.
+- `101a` 구성(`colemak*_kr_kbd_101a.dll` + `engine.rs`)에서도 한국어 103/106키 전용 한/영 키(`0x72` / `E0 0xF2`)는 그대로 동작합니다. 다만 물리적 오른쪽 Ctrl(`E0 0x1D`)은 내장·외장 키보드 모두 `VK_HANJA (0x19)`로 매핑됩니다.
+
+## 4. 원인별 진단 및 해결
 
 ### 원인 1: `00000412\Layout File`이 커스텀 DLL(예: 구 `colemakp.dll`)로 덮어씌워진 경우
 
@@ -92,7 +131,7 @@ pwsh -NoLogo -NoProfile -File scripts/ime-prune.ps1 -Status
 - **해결 B (SharpKeys 매핑 유지)**:
   - `v0.5.1+`에서 `-InstallBaseLayout`을 실행하면 `OriginalLayerDriverKOR` → `LayerDriver KOR` → `OverrideKeyboardSubtype` 순으로 자동 감지해 `*_101b.dll`을 설치합니다(`-BaseLayoutType 101b`로 명시 가능). 적용 후 **로그아웃 후 재로그인 또는 재부팅 1회**.
 
-### 원인 3: 한국어 101키/노트북 물리 `Right Alt (E0 0x38)`와 `kbd103.dll` (`WM_SYSKEYDOWN`) 불일치
+### 원인 3: 한국어 101키/노트북 물리 `Right Alt (E0 0x38)`와 `kbd103.dll` (`WM_SYSKEYDOWN`) 불일치 ([#9](https://github.com/vimkim/colemak-hangul-win/issues/9))
 
 - **증상 / 증거**:
   - `00000412\Layout File = KBDKOR.DLL`, `KeyboardType = 8`, `KeyboardSubType = 6`, `Scancode Map`에도 `E038 → E01D`가 없음.
@@ -122,7 +161,7 @@ pwsh -NoLogo -NoProfile -File scripts/ime-prune.ps1 -Status
 
 LG Gram(`16ZD90S-GX5VK`) 실측 결과, 별도의 LG 커널 키보드 필터 드라이버는 존재하지 않으며(`UpperFilters = {kbdclass}`, `LowerFilters` 비어 있음), `LG Smart Assistant`(`LGHotkeyExtension.exe`)의 `HKCU:\SOFTWARE\LGE\LG Smart Assistant\KeyboardSetting`도 `LGHotkeyExtension_Guide` / `NumLockOSD` 같은 OSD·백라이트·Fn Lock 설정만 담당하고 한영·Alt·Ctrl 키를 재매핑하지 않습니다. 따라서 위 1~3번의 Windows 레지스트리 및 KBD ABI 정렬만으로 해결됩니다.
 
-## 4. 변경 사항별 반영 시점
+## 5. 변경 사항별 반영 시점
 
 | 변경 항목 | 필요한 작업 |
 | --- | --- |
