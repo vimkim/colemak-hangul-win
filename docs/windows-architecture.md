@@ -71,21 +71,22 @@ Windows 11에서 한국어 TSF IME(`type=1`)가 활성화되면 `ctfmon.exe`는 
 
 따라서 커널(`win32k`)이 직접 가로채는 `Win+Shift+S`, `Win+E` 같은 OS 전역 단축키와 보안상 TSF를 끄고 기본 HKL로 떨어지는 비밀번호 입력칸(`ES_PASSWORD`)은 모두 `kbd103.dll`을 타게 됩니다.
 
-### 3.3 `kbd103.dll` 호환 네이티브 KBD DLL (`kbd/`)
+### 3.3 `kbd103` / `kbd101a` / `kbd101b` 호환 네이티브 KBD DLL (`kbd/`)
 
-옵트인 옵션(`-InstallBaseLayout`, `#7`, `v0.4.0`)은 `LayerDriver KOR`을 [`spec/colemakp.json`](../spec/colemakp.json)에서 생성한 네이티브 DLL로 교체합니다. 상주 프로세스 없이 OS 전역 단축키와 비밀번호 입력칸을 커널 레벨에서 처리합니다.
+옵트인 옵션(`-InstallBaseLayout`, `#7`, `v0.4.0`)은 `LayerDriver KOR`을 [`spec/colemakp.json`](../spec/colemakp.json)에서 생성한 네이티브 DLL로 교체합니다. 상주 프로세스 없이 OS 전역 단축키와 비밀번호 입력칸을 커널 레벨에서 처리하며, 기본값 `-BaseLayoutType auto`가 `OriginalLayerDriverKOR` → `LayerDriver KOR` → `OverrideKeyboardSubtype` 순으로 `kbd103.dll` / `kbd101a.dll` / `kbd101b.dll` ABI를 자동 감지해 한/영·한자 키(`E0 0x1D`, `E0 0x38`) 매핑을 보존합니다.
 
 - **생성기 / 빌드 / 검증**: [`kbd/generate_kbd.py`](../kbd/generate_kbd.py), [`kbd/build_kbd.ps1`](../kbd/build_kbd.ps1), [`kbd/verify_kbd.py`](../kbd/verify_kbd.py)
 - **링커 플래그**: `/DLL /NOENTRY /SUBSYSTEM:NATIVE /RELEASE /DEBUG:NONE /MERGE:.edata=.data /MERGE:.rdata=.data /MERGE:.text=.data /SECTION:.data,ER`
-- **4종 x (x64 + wow64) = 8개 DLL**:
-  - `colemakp_kr_kbd.dll` (`Colemakp Hangul`용)
-  - `colemak_kr_kbd.dll` (`Colemak Hangul`용)
-  - `colemakp_caps_kr_kbd.dll` (`Colemakp Hangul (Caps->Bksp)`용)
-  - `colemak_caps_kr_kbd.dll` (`Colemak Hangul (Caps->Bksp)`용)
-- **`kbd103.dll` ABI 일치 항목**:
-  - `KbdLayerDescriptor` export: `KBD_VERSION = 1` (`fLocaleFlags = 0x00010000`, `AltGr` 비활성), `bMaxVSCtoVK = 128`, `dwType = 8`, `dwSubType = 6`
-  - 확장 스캔코드: `E0 0x38 = 0x01A5` (`VK_RMENU`), `E0 0xF1 = 0x0519` (한자), `E0 0xF2 = 0x0515` (한영)
-  - `KbdNlsLayerDescriptor` export: `OEMIdentifier = 0`, `LayoutInformation = 0`, `NumOfVkToF = 1`, `NumOfMouseVKey = 0`, `pVkToF[0].Vk = 0xBB` (`NLSFEProc[4] = { 3, 23 }`)
+- **4종 x 3레이아웃 타입(`""`, `_101a`, `_101b`) x (x64 + wow64) = 24개 DLL**:
+  - `colemakp_kr_kbd{,_101a,_101b}.dll` (`Colemakp Hangul`용)
+  - `colemak_kr_kbd{,_101a,_101b}.dll` (`Colemak Hangul`용)
+  - `colemakp_caps_kr_kbd{,_101a,_101b}.dll` (`Colemakp Hangul (Caps->Bksp)`용)
+  - `colemak_caps_kr_kbd{,_101a,_101b}.dll` (`Colemak Hangul (Caps->Bksp)`용)
+- **레이아웃 타입별 ABI 일치 항목**:
+  - 공통: `KbdLayerDescriptor` export (`KBD_VERSION = 1`, `fLocaleFlags = 0x00010000`, `AltGr` 비활성, `bMaxVSCtoVK = 128`, `dwType = 8`), `E0 0xF1 = 0x0519` (한자), `E0 0xF2 = 0x0515` (한영), `KbdNlsLayerDescriptor` (`OEMIdentifier = 0`, `LayoutInformation = 0`, `NumOfVkToF = 1`, `NumOfMouseVKey = 0`, `pVkToF[0].Vk = 0xBB`, `NLSFEProc[4] = { 3, 23 }`)
+  - `103` (`kbd103.dll`, 기본 접미사 없음): `dwSubType = 6`, `E0 0x1D = 0x01A3` (`VK_RCONTROL`), `E0 0x38 = 0x01A5` (`VK_RMENU`)
+  - `101a` (`kbd101a.dll`, `_101a`): `dwSubType = 0`, `E0 0x1D = 0x0519` (한자), `E0 0x38 = 0x0515` (한영)
+  - `101b` (`kbd101b.dll`, `_101b`, SharpKeys `Right Alt -> Right Ctrl` 환경 포함): `dwSubType = 4`, `E0 0x1D = 0x0515` (한영), `E0 0x38 = 0x0519` (한자)
 - **백업 및 자동 복원**:
   - 설치 시 기존 `LayerDriver KOR` 값이 `colemak*_kr_kbd.dll`이 아니면 `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR`에 백업합니다 (비어 있으면 기본값 `kbd103.dll`).
   - `scripts/uninstall.ps1` 실행 시 현재 `LayerDriver KOR`이 제거 대상 DLL이면 백업값으로 복원하고 백업 키를 정리합니다.

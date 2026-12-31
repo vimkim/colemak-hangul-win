@@ -45,8 +45,19 @@ $VariantMeta = [ordered]@{
     }
 }
 
+$KbdSuffixes = @("", "_101a", "_101b")
+function Get-VariantKbdDlls {
+    param([string]$BaseKbdDll)
+    $stem = [IO.Path]::GetFileNameWithoutExtension($BaseKbdDll)
+    return @($KbdSuffixes | ForEach-Object { "$stem$_.dll" })
+}
+
 $targets = if ($All) { @($VariantMeta.Keys) } else { @($Variant) }
-$targetKbdDlls = @($targets | ForEach-Object { $VariantMeta[$_].KbdDll })
+$targetKbdDlls = @(
+    foreach ($name in $targets) {
+        Get-VariantKbdDlls -BaseKbdDll $VariantMeta[$name].KbdDll
+    }
+)
 
 $layoutsKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts"
 $i8042Key = "HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters"
@@ -100,15 +111,22 @@ if (-not $needsElevation) {
         $installedX86Dll = Join-Path (Join-Path $InstallDir "x86") $meta.Dll
         $clsidReg64 = "HKLM:\SOFTWARE\Classes\CLSID\$($meta.Clsid)"
         $clsidReg32 = "HKLM:\SOFTWARE\WOW6432Node\Classes\CLSID\$($meta.Clsid)"
-        $kbdSys32 = Join-Path $env:SystemRoot "System32\$($meta.KbdDll)"
-        $kbdWow64 = Join-Path $env:SystemRoot "SysWOW64\$($meta.KbdDll)"
+        $hasKbdDll = $false
+        foreach ($kd in (Get-VariantKbdDlls -BaseKbdDll $meta.KbdDll)) {
+            if (
+                (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\$kd")) -or
+                (Test-Path -LiteralPath (Join-Path $env:SystemRoot "SysWOW64\$kd"))
+            ) {
+                $hasKbdDll = $true
+                break
+            }
+        }
         if (
             (Test-Path -LiteralPath $installedDll) -or
             (Test-Path -LiteralPath $installedX86Dll) -or
             (Test-Path -LiteralPath $clsidReg64) -or
             (Test-Path -LiteralPath $clsidReg32) -or
-            (Test-Path -LiteralPath $kbdSys32) -or
-            (Test-Path -LiteralPath $kbdWow64)
+            $hasKbdDll
         ) {
             $needsElevation = $true
             break
@@ -192,21 +210,24 @@ foreach ($name in $targets) {
             Write-Host "DLL not present [$($entry.Label)] at $($entry.Path)"
         }
     }
+    $variantKbdDlls = Get-VariantKbdDlls -BaseKbdDll $meta.KbdDll
     Get-ChildItem -LiteralPath $layoutsKey | ForEach-Object {
         $props = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
-        if ($props.'Layout File' -eq $meta.KbdDll) {
+        if ($props.'Layout File' -and ($variantKbdDlls -contains $props.'Layout File')) {
             Remove-Item -LiteralPath $_.PSPath -Force
-            Write-Host "Removed stale keyboard layout $($_.PSChildName) ($($meta.KbdDll))"
+            Write-Host "Removed stale keyboard layout $($_.PSChildName) ($($props.'Layout File'))"
         }
     }
-    foreach ($sysDir in @("System32", "SysWOW64")) {
-        $kbdPath = Join-Path $env:SystemRoot "$sysDir\$($meta.KbdDll)"
-        if (Test-Path -LiteralPath $kbdPath) {
-            try {
-                Remove-Item -LiteralPath $kbdPath -Force -ErrorAction Stop
-                Write-Host "Removed $kbdPath"
-            } catch {
-                Write-Warning "Could not remove $kbdPath (still in use until reboot); delete it after signing out or rebooting."
+    foreach ($kd in $variantKbdDlls) {
+        foreach ($sysDir in @("System32", "SysWOW64")) {
+            $kbdPath = Join-Path $env:SystemRoot "$sysDir\$kd"
+            if (Test-Path -LiteralPath $kbdPath) {
+                try {
+                    Remove-Item -LiteralPath $kbdPath -Force -ErrorAction Stop
+                    Write-Host "Removed $kbdPath"
+                } catch {
+                    Write-Warning "Could not remove $kbdPath (still in use until reboot); delete it after signing out or rebooting."
+                }
             }
         }
     }

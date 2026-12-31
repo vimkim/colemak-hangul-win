@@ -52,9 +52,17 @@ try {
     )
     $kbdDlls = @(
         "colemakp_kr_kbd.dll",
+        "colemakp_kr_kbd_101a.dll",
+        "colemakp_kr_kbd_101b.dll",
         "colemak_kr_kbd.dll",
+        "colemak_kr_kbd_101a.dll",
+        "colemak_kr_kbd_101b.dll",
         "colemakp_caps_kr_kbd.dll",
-        "colemak_caps_kr_kbd.dll"
+        "colemakp_caps_kr_kbd_101a.dll",
+        "colemakp_caps_kr_kbd_101b.dll",
+        "colemak_caps_kr_kbd.dll",
+        "colemak_caps_kr_kbd_101a.dll",
+        "colemak_caps_kr_kbd_101b.dll"
     )
     $x86Assets = $dlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x86.dll" }
     $kbdX64Assets = $kbdDlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x64.dll" }
@@ -103,7 +111,7 @@ try {
         Write-Host "gh on PATH  : $hasGh"
         if ($Local) {
             Write-Host "Stage dir   : $stageDir"
-            Write-Host "Assets (19) :"
+            Write-Host "Assets (35) :"
             foreach ($b in $binaries) { Write-Host "  - $b" }
             Write-Host "  - $zipName"
             Write-Host "  - SHA256SUMS.txt"
@@ -114,7 +122,7 @@ try {
             }
             Write-Host "  cargo build --workspace --release"
             Write-Host "  cargo build --release --target i686-pc-windows-msvc -p <4 variants>"
-            Write-Host "  gh release create/upload $tag <19 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
+            Write-Host "  gh release create/upload $tag <35 assets> --title `"Colemak Hangul Win $tag`" --generate-notes$(if ($Draft) { ' --draft' })"
         } else {
             Write-Host "Commands    :"
             if (-not $SkipChecks) {

@@ -7,6 +7,7 @@ param(
     [switch]$SkipWow64,
     [Alias("KoreanBaseLayout", "GlobalHotkeys")]
     [switch]$InstallBaseLayout,
+    [string]$BaseLayoutType,
     [switch]$SkipUserTip,
     [switch]$NoVerifyChecksum,
     [switch]$DryRun,
@@ -33,6 +34,13 @@ if ($env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT) {
     $envBaseLayout = @("1", "true", "yes") -contains $env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT.Trim().ToLowerInvariant()
 }
 $wantsKbd = [bool]$InstallBaseLayout -or $envBaseLayout
+if (-not $BaseLayoutType) {
+    $BaseLayoutType = if ($env:COLEMAK_HANGUL_WIN_BASE_LAYOUT_TYPE) { $env:COLEMAK_HANGUL_WIN_BASE_LAYOUT_TYPE } else { "auto" }
+}
+$BaseLayoutType = $BaseLayoutType.Trim().ToLowerInvariant()
+if (@("auto", "103", "101a", "101b") -notcontains $BaseLayoutType) {
+    throw "Unknown BaseLayoutType '$BaseLayoutType'. Valid values: auto, 103, 101a, 101b"
+}
 
 $VariantMeta = @{
     "colemak-capslock-unmapped" = @{
@@ -82,6 +90,8 @@ Options:
   -InstallBaseLayout    Opt in to replacing LayerDriver KOR (env: COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT=1)
                         so Win+Shift+S / Win+* global hotkeys and password fields use Colemak positions.
                         Backs up the original driver and restores it on uninstall. Requires 1 reboot.
+  -BaseLayoutType <t>   Korean base layout ABI for -InstallBaseLayout (env: COLEMAK_HANGUL_WIN_BASE_LAYOUT_TYPE).
+                        Values: auto, 103, 101a, 101b (default: auto).
   -SkipUserTip          Do not add the InputMethodTip to the current user's ko language list.
   -NoVerifyChecksum     Skip SHA256SUMS.txt verification.
   -DryRun               Print resolved download URLs and install target without downloading.
@@ -94,7 +104,57 @@ if (-not $VariantMeta.ContainsKey($Variant)) {
     throw "Unknown variant '$Variant'. Valid values: $($VariantMeta.Keys -join ', ')"
 }
 
+$KbdSuffixes = @("", "_101a", "_101b")
+$AllKbdDlls = @(
+    foreach ($baseDll in ($VariantMeta.Values | ForEach-Object { $_.KbdDll })) {
+        $stem = [IO.Path]::GetFileNameWithoutExtension($baseDll)
+        foreach ($suffix in $KbdSuffixes) {
+            "$stem$suffix.dll"
+        }
+    }
+)
+
+function Resolve-BaseLayoutType {
+    param(
+        [string]$Requested,
+        [string[]]$KnownKbdDlls
+    )
+    if ($Requested -ne "auto") {
+        return $Requested
+    }
+    $backupKey = "HKLM:\SOFTWARE\ColemakHangulWin"
+    $backupValue = "OriginalLayerDriverKOR"
+    $i8042Key = "HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters"
+    $driverCandidate = ""
+    $backupProps = Get-ItemProperty -LiteralPath $backupKey -ErrorAction SilentlyContinue
+    if ($backupProps -and $backupProps.$backupValue -and -not [string]::IsNullOrWhiteSpace([string]$backupProps.$backupValue)) {
+        $driverCandidate = ([string]$backupProps.$backupValue).Trim().ToLowerInvariant()
+    }
+    $i8042Props = Get-ItemProperty -LiteralPath $i8042Key -ErrorAction SilentlyContinue
+    if (-not $driverCandidate -and $i8042Props -and $i8042Props.'LayerDriver KOR') {
+        $current = ([string]$i8042Props.'LayerDriver KOR').Trim().ToLowerInvariant()
+        if ($KnownKbdDlls -notcontains $current) {
+            $driverCandidate = $current
+        }
+    }
+    switch ($driverCandidate) {
+        "kbd101a.dll" { return "101a" }
+        "kbd101b.dll" { return "101b" }
+        "kbd103.dll"  { return "103" }
+    }
+    if ($i8042Props -and $null -ne $i8042Props.OverrideKeyboardSubtype) {
+        switch ([int]$i8042Props.OverrideKeyboardSubtype) {
+            0 { return "101a" }
+            4 { return "101b" }
+        }
+    }
+    return "103"
+}
+
 $meta = $VariantMeta[$Variant]
+$resolvedBaseLayoutType = Resolve-BaseLayoutType -Requested $BaseLayoutType -KnownKbdDlls $AllKbdDlls
+$kbdSuffix = if ($resolvedBaseLayoutType -eq "103") { "" } else { "_$resolvedBaseLayoutType" }
+$effectiveKbdDll = "$([IO.Path]::GetFileNameWithoutExtension($meta.KbdDll))$kbdSuffix.dll"
 $baseUrl = if ($Tag -eq "latest") {
     "https://github.com/$Repo/releases/latest/download"
 } else {
@@ -102,7 +162,7 @@ $baseUrl = if ($Tag -eq "latest") {
 }
 $dllStem = [IO.Path]::GetFileNameWithoutExtension($meta.Dll)
 $x86DllAsset = "$dllStem-x86.dll"
-$kbdStem = [IO.Path]::GetFileNameWithoutExtension($meta.KbdDll)
+$kbdStem = [IO.Path]::GetFileNameWithoutExtension($effectiveKbdDll)
 $kbdX64Asset = "$kbdStem-x64.dll"
 $kbdWow64Asset = "$kbdStem-wow64.dll"
 $dllUrl = "$baseUrl/$($meta.Dll)"
@@ -128,7 +188,7 @@ if ($DryRun) {
     Write-Host "Checksum URL : $sumsUrl (verify: $(-not $NoVerifyChecksum))"
     Write-Host "Install (x64): $installedDll"
     Write-Host "Install (x86): $(if ($wantsX86) { $installedX86Dll } else { '(skipped)' })"
-    Write-Host "Base layout  : $(if ($wantsKbd) { "LayerDriver KOR -> $($meta.KbdDll) (opt-in)" } else { '(unchanged)' })"
+    Write-Host "Base layout  : $(if ($wantsKbd) { "LayerDriver KOR -> $effectiveKbdDll (type: $resolvedBaseLayoutType, opt-in)" } else { '(unchanged)' })"
     Write-Host "User TIP     : $tip (add: $(-not $SkipUserTip))"
     exit 0
 }
@@ -200,6 +260,9 @@ try {
     $downloadedKbdX64 = ""
     $downloadedKbdWow64 = ""
     if ($wantsKbd) {
+        if (-not $NoVerifyChecksum -and -not $checksums.ContainsKey($kbdX64Asset)) {
+            throw "Release '$Tag' does not include '$kbdX64Asset' (base layout type '$resolvedBaseLayoutType'). Upgrade to a newer release or build locally with scripts/install.ps1 -InstallBaseLayout to avoid installing a mismatched LayerDriver KOR layout."
+        }
         $downloadedKbdX64 = Get-OptionalVerifiedAsset -AssetName $kbdX64Asset -Url $kbdX64Url -Label "kbd-x64" -MinVersionNote "skipping kernel 0412 base layout (requires v0.4.0+)"
         if ($downloadedKbdX64) {
             $downloadedKbdWow64 = Get-OptionalVerifiedAsset -AssetName $kbdWow64Asset -Url $kbdWow64Url -Label "kbd-wow64" -MinVersionNote "installing x64 kernel 0412 base layout only"
@@ -226,9 +289,17 @@ $ErrorActionPreference = "Stop"
 
 $AllKbdDlls = @(
     "colemak_kr_kbd.dll",
+    "colemak_kr_kbd_101a.dll",
+    "colemak_kr_kbd_101b.dll",
     "colemakp_kr_kbd.dll",
+    "colemakp_kr_kbd_101a.dll",
+    "colemakp_kr_kbd_101b.dll",
     "colemak_caps_kr_kbd.dll",
-    "colemakp_caps_kr_kbd.dll"
+    "colemak_caps_kr_kbd_101a.dll",
+    "colemak_caps_kr_kbd_101b.dll",
+    "colemakp_caps_kr_kbd.dll",
+    "colemakp_caps_kr_kbd_101a.dll",
+    "colemakp_caps_kr_kbd_101b.dll"
 )
 
 function Copy-DllReplaceLocked {
@@ -319,7 +390,7 @@ if ($SourceKbdX64 -and $KbdDllName -and (Test-Path -LiteralPath $SourceKbdX64)) 
         )
         if ($downloadedX86Dll) { $argList += @("-SourceX86Dll", "`"$downloadedX86Dll`"") }
         if ($downloadedKbdX64) {
-            $argList += @("-SourceKbdX64", "`"$downloadedKbdX64`"", "-KbdDllName", "`"$($meta.KbdDll)`"")
+            $argList += @("-SourceKbdX64", "`"$downloadedKbdX64`"", "-KbdDllName", "`"$effectiveKbdDll`"")
         }
         if ($downloadedKbdWow64) { $argList += @("-SourceKbdWow64", "`"$downloadedKbdWow64`"") }
         Write-Host "Requesting elevation to install and register $($meta.DisplayName)..."
@@ -330,7 +401,7 @@ if ($SourceKbdX64 -and $KbdDllName -and (Test-Path -LiteralPath $SourceKbdX64)) 
     } else {
         & $helperPath -SourceDll $downloadedDll -InstallDir $InstallDir -DllName $meta.Dll -DisplayName $meta.DisplayName `
             -SourceX86Dll $downloadedX86Dll -SourceKbdX64 $downloadedKbdX64 -SourceKbdWow64 $downloadedKbdWow64 `
-            -KbdDllName $meta.KbdDll
+            -KbdDllName $effectiveKbdDll
     }
 
     if (-not $SkipUserTip) {

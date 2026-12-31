@@ -152,7 +152,15 @@ if os.name == "nt":
     kernel32.FreeLibrary.restype = wintypes.BOOL
 
 
-def verify_x64_runtime(dll_path: Path, spec: dict, profile: str, capslock_to_backspace: bool) -> None:
+def verify_x64_runtime(
+    dll_path: Path,
+    spec: dict,
+    profile: str,
+    capslock_to_backspace: bool,
+    expected_subtype: int,
+    expected_e0_1d: int,
+    expected_e0_38: int,
+) -> None:
     if os.name != "nt":
         raise RuntimeError("Runtime DLL verification requires Windows")
 
@@ -173,9 +181,9 @@ def verify_x64_runtime(dll_path: Path, spec: dict, profile: str, capslock_to_bac
             raise AssertionError(f"{dll_path.name}: KBD_VERSION must be 1 ({kbd.fLocaleFlags:#x})")
         if kbd.bMaxVSCtoVK != 128:
             raise AssertionError(f"{dll_path.name}: bMaxVSCtoVK={kbd.bMaxVSCtoVK}, expected 128")
-        if kbd.dwType != 8 or kbd.dwSubType != 6:
+        if kbd.dwType != 8 or kbd.dwSubType != expected_subtype:
             raise AssertionError(
-                f"{dll_path.name}: dwType/dwSubType=({kbd.dwType}, {kbd.dwSubType}), expected (8, 6)"
+                f"{dll_path.name}: dwType/dwSubType=({kbd.dwType}, {kbd.dwSubType}), expected (8, {expected_subtype})"
             )
 
         caps_vk = kbd.pusVSCtoVK[0x3A] & 0xFF
@@ -183,13 +191,18 @@ def verify_x64_runtime(dll_path: Path, spec: dict, profile: str, capslock_to_bac
         if caps_vk != expected_caps_vk:
             raise AssertionError(f"{dll_path.name}: CapsLock VK={caps_vk:#x}, expected {expected_caps_vk:#x}")
 
-        # Verify E0 mappings match kbd103.dll: Right Alt (0x38), Hanja (0xF1), Hangul (0xF2).
+        # Verify E0 mappings match the target Korean base layout (kbd103 / kbd101a / kbd101b).
         e0_map: dict[int, int] = {}
         i = 0
         while kbd.pVSCtoVK_E0[i].Vsc != 0:
             e0_map[kbd.pVSCtoVK_E0[i].Vsc] = kbd.pVSCtoVK_E0[i].Vk
             i += 1
-        for vsc, expected_vk in ((0x38, 0x01A5), (0xF1, 0x0519), (0xF2, 0x0515)):
+        for vsc, expected_vk in (
+            (0x1D, expected_e0_1d),
+            (0x38, expected_e0_38),
+            (0xF1, 0x0519),
+            (0xF2, 0x0515),
+        ):
             actual_vk = e0_map.get(vsc)
             if actual_vk != expected_vk:
                 raise AssertionError(
@@ -255,7 +268,8 @@ def verify_x64_runtime(dll_path: Path, spec: dict, profile: str, capslock_to_bac
 
         print(
             f"OK: {dll_path.name} verified (47/47 {profile} keys, AltGr=off, KBD_VERSION=1, "
-            f"dwType=8/6, CapsLock_VK={caps_vk:#x}, E0_38=0x01A5, E0_F1=0x0519, E0_F2=0x0515, NLS=ok)"
+            f"dwType=8/{expected_subtype}, CapsLock_VK={caps_vk:#x}, "
+            f"E0_1D=0x{expected_e0_1d:04X}, E0_38=0x{expected_e0_38:04X}, E0_F1=0x0519, E0_F2=0x0515, NLS=ok)"
         )
     finally:
         kernel32.FreeLibrary(hmod)
@@ -263,24 +277,39 @@ def verify_x64_runtime(dll_path: Path, spec: dict, profile: str, capslock_to_bac
 
 def main() -> int:
     spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
-    variants = [
-        ("colemak_kr_kbd.dll", "colemak", False),
-        ("colemakp_kr_kbd.dll", "colemakp", False),
-        ("colemak_caps_kr_kbd.dll", "colemak", True),
-        ("colemakp_caps_kr_kbd.dll", "colemakp", True),
+    base_variants = [
+        ("colemak_kr_kbd", "colemak", False),
+        ("colemakp_kr_kbd", "colemakp", False),
+        ("colemak_caps_kr_kbd", "colemak", True),
+        ("colemakp_caps_kr_kbd", "colemakp", True),
     ]
-    for dll_name, profile, caps_bksp in variants:
-        x64_path = DIST_DIR / "x64" / dll_name
-        if not x64_path.exists():
-            print(f"FAIL: missing {x64_path}", file=sys.stderr)
-            return 1
-        verify_pe_native(x64_path)
-        verify_x64_runtime(x64_path, spec, profile, caps_bksp)
+    layout_types = [
+        ("", 6, 0x01A3, 0x01A5),      # kbd103.dll
+        ("_101a", 0, 0x0519, 0x0515), # kbd101a.dll
+        ("_101b", 4, 0x0515, 0x0519), # kbd101b.dll
+    ]
+    for stem, profile, caps_bksp in base_variants:
+        for suffix, expected_subtype, expected_e0_1d, expected_e0_38 in layout_types:
+            dll_name = f"{stem}{suffix}.dll"
+            x64_path = DIST_DIR / "x64" / dll_name
+            if not x64_path.exists():
+                print(f"FAIL: missing {x64_path}", file=sys.stderr)
+                return 1
+            verify_pe_native(x64_path)
+            verify_x64_runtime(
+                x64_path,
+                spec,
+                profile,
+                caps_bksp,
+                expected_subtype,
+                expected_e0_1d,
+                expected_e0_38,
+            )
 
-        wow64_path = DIST_DIR / "wow64" / dll_name
-        if wow64_path.exists():
-            verify_pe_native(wow64_path)
-            print(f"OK: wow64/{dll_name} PE native (subsystem=1, checksum!=0, .data)")
+            wow64_path = DIST_DIR / "wow64" / dll_name
+            if wow64_path.exists():
+                verify_pe_native(wow64_path)
+                print(f"OK: wow64/{dll_name} PE native (subsystem=1, checksum!=0, .data)")
     return 0
 
 

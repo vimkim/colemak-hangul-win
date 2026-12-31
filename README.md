@@ -118,14 +118,14 @@ irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/ins
 
 ### 선택 옵션: 커널 한국어 기본 레이아웃 (`LayerDriver KOR`) 교체
 
-Windows 11은 한국어 TSF IME(`type=1`) 활성 시 커널(`win32k`)이 `i8042prt\Parameters\LayerDriver KOR`(`kbd103.dll`)을 통해 `0x04120412` 기본 배열을 처리하므로, 기본 설치만으로는 `Win+Shift+S` 같은 OS 전역 단축키와 TSF가 꺼지는 비밀번호 입력칸(`ES_PASSWORD`)이 물리 QWERTY 위치로 동작합니다. 두 곳 모두 Colemak/Colemakp 위치로 쓰려면 옵트인 플래그를 지정합니다(원본 드라이버는 `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR`에 백업되고 `uninstall.ps1` 실행 시 자동 복구되며, 적용/복구에 **재부팅 또는 로그아웃 1회**가 필요합니다):
+Windows 11은 한국어 TSF IME(`type=1`) 활성 시 커널(`win32k`)이 `i8042prt\Parameters\LayerDriver KOR`(`kbd103.dll` / `kbd101a.dll` / `kbd101b.dll`)을 통해 `0x04120412` 기본 배열을 처리하므로, 기본 설치만으로는 `Win+Shift+S` 같은 OS 전역 단축키와 TSF가 꺼지는 비밀번호 입력칸(`ES_PASSWORD`)이 물리 QWERTY 위치로 동작합니다. 두 곳 모두 Colemak/Colemakp 위치로 쓰려면 옵트인 플래그를 지정합니다. 설치 스크립트는 기존 `OriginalLayerDriverKOR` → `LayerDriver KOR` → `OverrideKeyboardSubtype` 순으로 `103` / `101a`(101키 종류 1) / `101b`(101키 종류 2, SharpKeys `Right Alt → Right Ctrl` 환경 포함) ABI를 자동 감지해 한/영·한자 키 매핑을 보존합니다(원본 드라이버는 `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR`에 백업되고 `uninstall.ps1` 실행 시 자동 복구되며, 적용/복구에 **재부팅 또는 로그아웃 1회**가 필요합니다):
 
 ```powershell
 $env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"
 irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
 ```
 
-주요 설치 플래그: `-Variant <name>`, `-InstallBaseLayout`, `-SkipWow64`, `-DryRun`, `-Tag <tag>`.
+주요 설치 플래그: `-Variant <name>`, `-InstallBaseLayout`, `-BaseLayoutType <auto|103|101a|101b>`, `-SkipWow64`, `-DryRun`, `-Tag <tag>`.
 
 저장소를 클론한 상태에서는 아래 `just` 레시피를 사용합니다. 모든 설치 레시피는 `C:\Program Files\ColemakHangulWin`(및 옵트인 시 `System32`/`SysWOW64`) 복사와 `regsvr32` 단계만 UAC로 권한을 요청하며 기존 입력기(날개셋 등)는 그대로 유지됩니다.
 
@@ -159,7 +159,7 @@ crates/
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
 kbd/
-  generate_kbd.py                        # Generate kbd103-compatible 0412 KBD C sources
+  generate_kbd.py                        # Generate kbd103/101a/101b 0412 KBD C sources
   build_kbd.ps1                          # Build x64 and wow64 native KBD DLLs via MSVC
   verify_kbd.py                          # Verify PE native flags, KBDTABLES, and KBDNLSTABLES
   src/                                   # Generated C sources, header, and .def
@@ -167,7 +167,7 @@ docs/
   windows-architecture.md                # x64/WOW64, CUAS Hangul, and LayerDriver KOR deep dive
 .github/workflows/
   ci.yml                                 # Windows test, clippy, KBD & x64/x86 release build, PE checks
-  release.yml                            # Tag-triggered Windows release workflow (19 assets, v0.4.0+)
+  release.yml                            # Tag-triggered Windows release workflow (35 assets)
 scripts/
   install.ps1                            # Local build-and-register helper (opt-in -InstallBaseLayout)
   install-release.ps1                    # Zero-build GitHub Release installer (SHA-256 + Unblock-File)

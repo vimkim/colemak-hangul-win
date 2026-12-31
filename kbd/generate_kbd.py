@@ -239,11 +239,24 @@ EXPORTS
     KbdNlsLayerDescriptor
 """
 
+BASE_LAYOUT_TYPES: list[tuple[str, str, int, int, int, str, str]] = [
+    # (suffix, reference_dll, dwSubType, E0 0x1D, E0 0x38, E0 0x1D comment, E0 0x38 comment)
+    ("", "kbd103.dll", 6, 0x01A3, 0x01A5, "Right Ctrl -> KBDEXT | VK_RCONTROL", "Right Alt -> KBDEXT | VK_RMENU"),
+    ("_101a", "kbd101a.dll", 0, 0x0519, 0x0515, "Hanja key (matches kbd101a.dll)", "Hangul key (matches kbd101a.dll)"),
+    ("_101b", "kbd101b.dll", 4, 0x0515, 0x0519, "Hangul key (matches kbd101b.dll)", "Hanja key (matches kbd101b.dll)"),
+]
+
+BASE_VARIANTS = [
+    ("colemak_kr_kbd", "colemak", False),
+    ("colemakp_kr_kbd", "colemakp", False),
+    ("colemak_caps_kr_kbd", "colemak", True),
+    ("colemakp_caps_kr_kbd", "colemakp", True),
+]
+
 VARIANTS = [
-    ("colemak_kr_kbd.c", "colemak", False),
-    ("colemakp_kr_kbd.c", "colemakp", False),
-    ("colemak_caps_kr_kbd.c", "colemak", True),
-    ("colemakp_caps_kr_kbd.c", "colemakp", True),
+    (f"{stem}{suffix}.c", profile, caps_bksp, ref_dll, subtype, e0_1d, e0_38, e0_1d_comment, e0_38_comment)
+    for stem, profile, caps_bksp in BASE_VARIANTS
+    for suffix, ref_dll, subtype, e0_1d, e0_38, e0_1d_comment, e0_38_comment in BASE_LAYOUT_TYPES
 ]
 
 
@@ -257,7 +270,17 @@ def build_vsc_to_vk(spec: dict, capslock_to_backspace: bool) -> list[int]:
     return table
 
 
-def render_c(spec: dict, profile: str, capslock_to_backspace: bool) -> str:
+def render_c(
+    spec: dict,
+    profile: str,
+    capslock_to_backspace: bool,
+    ref_dll: str,
+    subtype: int,
+    e0_1d: int,
+    e0_38: int,
+    e0_1d_comment: str,
+    e0_38_comment: str,
+) -> str:
     keys = sorted(spec["keys"], key=lambda k: (k["row"], k["col"]))
     vsc_table = build_vsc_to_vk(spec, capslock_to_backspace)
 
@@ -280,7 +303,7 @@ def render_c(spec: dict, profile: str, capslock_to_backspace: bool) -> str:
         )
 
     caps_desc = "CapsLock -> Backspace" if capslock_to_backspace else "CapsLock unmapped"
-    return f"""/* Generated from spec/colemakp.json (v{spec['version']}, {profile}, {caps_desc}) — do not edit manually. */
+    return f"""/* Generated from spec/colemakp.json (v{spec['version']}, {profile}, {caps_desc}, {ref_dll} ABI) — do not edit manually. */
 #include "kbd_abi.h"
 
 static const VK_TO_BIT aVkToBit[] = {{
@@ -345,10 +368,12 @@ static const USHORT ausVSCtoVK[] = {{
 }};
 
 static const VSC_VK aE0VscToVk[] = {{
-    {{ 0x10, 0x01B1 }}, {{ 0x19, 0x01B0 }}, {{ 0x1D, 0x01A3 }}, {{ 0x20, 0x01AD }},
+    {{ 0x10, 0x01B1 }}, {{ 0x19, 0x01B0 }},
+    {{ 0x1D, 0x{e0_1d:04X} }}, /* {e0_1d_comment} */
+    {{ 0x20, 0x01AD }},
     {{ 0x21, 0x01B7 }}, {{ 0x22, 0x01B3 }}, {{ 0x24, 0x01B2 }}, {{ 0x2E, 0x01AE }},
     {{ 0x30, 0x01AF }}, {{ 0x32, 0x01AC }}, {{ 0x35, 0x016F }}, {{ 0x37, 0x012C }},
-    {{ 0x38, 0x01A5 }}, /* Right Alt -> KBDEXT | VK_RMENU (matches kbd103.dll) */
+    {{ 0x38, 0x{e0_38:04X} }}, /* {e0_38_comment} */
     {{ 0x47, 0x0124 }}, {{ 0x48, 0x0126 }}, {{ 0x49, 0x0121 }}, {{ 0x4B, 0x0125 }},
     {{ 0x4D, 0x0127 }}, {{ 0x4F, 0x0123 }}, {{ 0x50, 0x0128 }}, {{ 0x51, 0x0122 }},
     {{ 0x52, 0x012D }}, {{ 0x53, 0x012E }}, {{ 0x5B, 0x015B }}, {{ 0x5C, 0x015C }},
@@ -356,8 +381,8 @@ static const VSC_VK aE0VscToVk[] = {{
     {{ 0x67, 0x01A8 }}, {{ 0x68, 0x01A9 }}, {{ 0x69, 0x01A7 }}, {{ 0x6A, 0x01A6 }},
     {{ 0x6B, 0x01B6 }}, {{ 0x6C, 0x01B4 }}, {{ 0x6D, 0x01B5 }}, {{ 0x1C, 0x010D }},
     {{ 0x46, 0x0103 }},
-    {{ 0xF1, 0x0519 }}, /* Dedicated Hanja key (matches kbd103.dll) */
-    {{ 0xF2, 0x0515 }}, /* Dedicated Hangul key (matches kbd103.dll) */
+    {{ 0xF1, 0x0519 }}, /* Dedicated Hanja key (matches {ref_dll}) */
+    {{ 0xF2, 0x0515 }}, /* Dedicated Hangul key (matches {ref_dll}) */
     {{ 0, 0 }}
 }};
 
@@ -406,8 +431,8 @@ static const KBDTABLES KbdTables = {{
     0,
     0,
     0,
-    8, /* dwType (matches kbd103.dll) */
-    6  /* dwSubType (matches kbd103.dll) */
+    8, /* dwType (matches {ref_dll}) */
+    {subtype}  /* dwSubType (matches {ref_dll}) */
 }};
 
 const KBDTABLES * __stdcall KbdLayerDescriptor(void)
@@ -458,8 +483,28 @@ def main() -> int:
         SRC_DIR / "kbd_abi.h": KBD_ABI_H,
         SRC_DIR / "kbd.def": KBD_DEF,
     }
-    for filename, profile, caps_bksp in VARIANTS:
-        outputs[SRC_DIR / filename] = render_c(spec, profile, caps_bksp)
+    for (
+        filename,
+        profile,
+        caps_bksp,
+        ref_dll,
+        subtype,
+        e0_1d,
+        e0_38,
+        e0_1d_comment,
+        e0_38_comment,
+    ) in VARIANTS:
+        outputs[SRC_DIR / filename] = render_c(
+            spec,
+            profile,
+            caps_bksp,
+            ref_dll,
+            subtype,
+            e0_1d,
+            e0_38,
+            e0_1d_comment,
+            e0_38_comment,
+        )
 
     if args.check:
         stale = []

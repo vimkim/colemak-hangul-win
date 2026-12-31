@@ -118,14 +118,14 @@ irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/ins
 
 ### Optional: Replace Kernel Korean Base Layout (`LayerDriver KOR`)
 
-On Windows 11, when a Korean TSF IME (`type=1`) is active, the kernel (`win32k`) routes `0x04120412` through `i8042prt\Parameters\LayerDriver KOR` (`kbd103.dll`). Without replacing it, OS-global hotkeys such as `Win+Shift+S` and password fields (`ES_PASSWORD`, where TSF is disabled) stay on physical QWERTY positions. Opt in to swap `LayerDriver KOR` to the matching `kbd103`-compatible native layout (the original driver is backed up to `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR` and automatically restored by `uninstall.ps1`; **1 reboot or sign-out** is required to apply or revert):
+On Windows 11, when a Korean TSF IME (`type=1`) is active, the kernel (`win32k`) routes `0x04120412` through `i8042prt\Parameters\LayerDriver KOR` (`kbd103.dll` / `kbd101a.dll` / `kbd101b.dll`). Without replacing it, OS-global hotkeys such as `Win+Shift+S` and password fields (`ES_PASSWORD`, where TSF is disabled) stay on physical QWERTY positions. Opt in to swap `LayerDriver KOR` to the matching native layout. The installer auto-detects `103` / `101a` (101-key Type 1) / `101b` (101-key Type 2, including SharpKeys `Right Alt -> Right Ctrl` setups) from `OriginalLayerDriverKOR` → `LayerDriver KOR` → `OverrideKeyboardSubtype` so Hangul/Hanja key mappings are preserved (the original driver is backed up to `HKLM:\SOFTWARE\ColemakHangulWin\OriginalLayerDriverKOR` and automatically restored by `uninstall.ps1`; **1 reboot or sign-out** is required to apply or revert):
 
 ```powershell
 $env:COLEMAK_HANGUL_WIN_INSTALL_BASE_LAYOUT = "1"
 irm https://raw.githubusercontent.com/vimkim/colemak-hangul-win/main/scripts/install-release.ps1 | iex
 ```
 
-Key installer flags: `-Variant <name>`, `-InstallBaseLayout`, `-SkipWow64`, `-DryRun`, `-Tag <tag>`.
+Key installer flags: `-Variant <name>`, `-InstallBaseLayout`, `-BaseLayoutType <auto|103|101a|101b>`, `-SkipWow64`, `-DryRun`, `-Tag <tag>`.
 
 From a cloned repository, use the `just` recipes below. Every install recipe self-elevates only the file copy to `C:\Program Files\ColemakHangulWin` (plus `System32`/`SysWOW64` when opted in) and `regsvr32`, keeping existing IMEs such as Nalgaeset intact:
 
@@ -159,7 +159,7 @@ crates/
     colemakp-capslock-to-backspace/      # -> colemakp_capslock_to_backspace.dll
     colemak-capslock-to-backspace/       # -> colemak_capslock_to_backspace.dll
 kbd/
-  generate_kbd.py                        # Generate kbd103-compatible 0412 KBD C sources
+  generate_kbd.py                        # Generate kbd103/101a/101b 0412 KBD C sources
   build_kbd.ps1                          # Build x64 and wow64 native KBD DLLs via MSVC
   verify_kbd.py                          # Verify PE native flags, KBDTABLES, and KBDNLSTABLES
   src/                                   # Generated C sources, header, and .def
@@ -167,7 +167,7 @@ docs/
   windows-architecture.md                # x64/WOW64, CUAS Hangul, and LayerDriver KOR deep dive
 .github/workflows/
   ci.yml                                 # Windows test, clippy, KBD & x64/x86 release build, PE checks
-  release.yml                            # Tag-triggered Windows release workflow (19 assets, v0.4.0+)
+  release.yml                            # Tag-triggered Windows release workflow (35 assets)
 scripts/
   install.ps1                            # Local build-and-register helper (opt-in -InstallBaseLayout)
   install-release.ps1                    # Zero-build GitHub Release installer (SHA-256 + Unblock-File)

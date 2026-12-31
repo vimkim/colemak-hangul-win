@@ -36,12 +36,18 @@ function Invoke-MsvcBuild {
     New-Item -ItemType Directory -Force -Path $objDir | Out-Null
 
     $defFile = Join-Path $srcDir "kbd.def"
-    $variants = @(
+    $baseVariants = @(
         "colemak_kr_kbd",
         "colemakp_kr_kbd",
         "colemak_caps_kr_kbd",
         "colemakp_caps_kr_kbd"
     )
+    $layoutSuffixes = @("", "_101a", "_101b")
+    $variants = foreach ($base in $baseVariants) {
+        foreach ($suffix in $layoutSuffixes) {
+            "$base$suffix"
+        }
+    }
 
     $devCmd = Find-VsDevCmd
     $cmds = @()

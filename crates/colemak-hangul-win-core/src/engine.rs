@@ -12,6 +12,7 @@ pub const SC_RSHIFT: u16 = 0x36;
 pub const SC_SPACE: u16 = 0x39;
 pub const SC_CAPSLOCK: u16 = 0x3a;
 pub const SC_HANGUL: u16 = 0x72;
+pub const SC_HANGUL_PS2: u16 = 0xf2;
 pub const SC_RALT: u16 = 0xe038;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,7 +125,7 @@ impl InputEngine {
     }
 
     fn is_hangul_key(scancode: u16, vk: u16) -> bool {
-        vk == VK_HANGUL || scancode == SC_HANGUL || scancode == 0xe072
+        vk == VK_HANGUL || matches!(scancode, SC_HANGUL | 0xe072 | SC_HANGUL_PS2 | 0xe0f2)
     }
 
     fn is_shift_key(scancode: u16, vk: u16) -> bool {
@@ -677,6 +678,39 @@ mod tests {
         // Semicolon must stay ';' / ':' in Hangul mode (never Colemak 'o' / 'O').
         assert_eq!(engine.on_key_down(sc("Semicolon"), 0, none).committed, ";");
         assert_eq!(engine.on_key_down(sc("Semicolon"), 0, shift).committed, ":");
+    }
+
+    #[test]
+    fn kbd101b_right_ctrl_vk_hangul_toggles_mode() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        assert_eq!(engine.mode(), InputMode::English);
+
+        assert!(engine.will_handle_key_down(0xe01d, VK_HANGUL, Modifiers::default()));
+        let down = engine.on_key_down_with_repeat(0xe01d, VK_HANGUL, Modifiers::default(), false);
+        assert!(down.consumed);
+        assert_eq!(engine.mode(), InputMode::Hangul);
+
+        let repeat = engine.on_key_down_with_repeat(0xe01d, VK_HANGUL, Modifiers::default(), true);
+        assert!(repeat.consumed);
+        assert_eq!(engine.mode(), InputMode::Hangul);
+
+        assert!(engine.will_handle_key_up(0xe01d, VK_HANGUL));
+        assert!(engine.on_key_up(0xe01d, VK_HANGUL).consumed);
+        assert_eq!(engine.mode(), InputMode::Hangul);
+    }
+
+    #[test]
+    fn ps2_hangul_scancodes_toggle_mode() {
+        let mut engine = InputEngine::new(EngineConfig::default());
+        for sc in [SC_HANGUL_PS2, 0xe0f2] {
+            let before = engine.mode();
+            assert!(engine.will_handle_key_down(sc, 0, Modifiers::default()));
+            let down = engine.on_key_down_with_repeat(sc, 0, Modifiers::default(), false);
+            assert!(down.consumed);
+            assert_ne!(engine.mode(), before);
+            assert!(engine.will_handle_key_up(sc, 0));
+            assert!(engine.on_key_up(sc, 0).consumed);
+        }
     }
 
     #[test]

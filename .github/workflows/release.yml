@@ -56,7 +56,7 @@ jobs:
               $assetCountRaw = & gh release view $tag --json assets --jq '.assets | length' 2>$null
               $viewExit = $LASTEXITCODE
               $global:LASTEXITCODE = 0
-              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 19)) {
+              if ($viewExit -eq 0 -and ($assetCountRaw -match '^\d+$') -and ([int]$assetCountRaw -ge 35)) {
                   Write-Host "Release $tag already has $assetCountRaw assets; skipping duplicate CI build for push trigger."
                   $skip = "true"
               }
@@ -201,9 +201,17 @@ jobs:
           )
           $kbdDlls = @(
               "colemakp_kr_kbd.dll",
+              "colemakp_kr_kbd_101a.dll",
+              "colemakp_kr_kbd_101b.dll",
               "colemak_kr_kbd.dll",
+              "colemak_kr_kbd_101a.dll",
+              "colemak_kr_kbd_101b.dll",
               "colemakp_caps_kr_kbd.dll",
-              "colemak_caps_kr_kbd.dll"
+              "colemakp_caps_kr_kbd_101a.dll",
+              "colemakp_caps_kr_kbd_101b.dll",
+              "colemak_caps_kr_kbd.dll",
+              "colemak_caps_kr_kbd_101a.dll",
+              "colemak_caps_kr_kbd_101b.dll"
           )
           $x86Assets = $dlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x86.dll" }
           $kbdX64Assets = $kbdDlls | ForEach-Object { "$([IO.Path]::GetFileNameWithoutExtension($_))-x64.dll" }

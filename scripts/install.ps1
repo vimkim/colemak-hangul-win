@@ -12,6 +12,8 @@ param(
     [switch]$SkipWow64,
     [Alias("KoreanBaseLayout", "GlobalHotkeys")]
     [switch]$InstallBaseLayout,
+    [ValidateSet("auto", "103", "101a", "101b")]
+    [string]$BaseLayoutType = "auto",
     [switch]$SkipUserTip
 )
 
@@ -48,13 +50,66 @@ $VariantMeta = @{
     }
 }
 
-$AllKbdDlls = @($VariantMeta.Values | ForEach-Object { $_.KbdDll })
+$KbdSuffixes = @("", "_101a", "_101b")
+$AllKbdDlls = @(
+    foreach ($baseDll in ($VariantMeta.Values | ForEach-Object { $_.KbdDll })) {
+        $stem = [IO.Path]::GetFileNameWithoutExtension($baseDll)
+        foreach ($suffix in $KbdSuffixes) {
+            "$stem$suffix.dll"
+        }
+    }
+)
+$layoutsKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts"
+$i8042Key = "HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters"
+$backupKey = "HKLM:\SOFTWARE\ColemakHangulWin"
+$backupValueName = "OriginalLayerDriverKOR"
+
+function Resolve-BaseLayoutType {
+    param(
+        [string]$Requested,
+        [string[]]$KnownKbdDlls,
+        [string]$I8042KeyPath,
+        [string]$BackupKeyPath,
+        [string]$BackupValue
+    )
+    if ($Requested -ne "auto") {
+        return $Requested
+    }
+    $driverCandidate = ""
+    $backupProps = Get-ItemProperty -LiteralPath $BackupKeyPath -ErrorAction SilentlyContinue
+    if ($backupProps -and $backupProps.$BackupValue -and -not [string]::IsNullOrWhiteSpace([string]$backupProps.$BackupValue)) {
+        $driverCandidate = ([string]$backupProps.$BackupValue).Trim().ToLowerInvariant()
+    }
+    $i8042Props = Get-ItemProperty -LiteralPath $I8042KeyPath -ErrorAction SilentlyContinue
+    if (-not $driverCandidate -and $i8042Props -and $i8042Props.'LayerDriver KOR') {
+        $current = ([string]$i8042Props.'LayerDriver KOR').Trim().ToLowerInvariant()
+        if ($KnownKbdDlls -notcontains $current) {
+            $driverCandidate = $current
+        }
+    }
+    switch ($driverCandidate) {
+        "kbd101a.dll" { return "101a" }
+        "kbd101b.dll" { return "101b" }
+        "kbd103.dll"  { return "103" }
+    }
+    if ($i8042Props -and $null -ne $i8042Props.OverrideKeyboardSubtype) {
+        switch ([int]$i8042Props.OverrideKeyboardSubtype) {
+            0 { return "101a" }
+            4 { return "101b" }
+        }
+    }
+    return "103"
+}
+
 $meta = $VariantMeta[$Variant]
+$resolvedBaseLayoutType = Resolve-BaseLayoutType -Requested $BaseLayoutType -KnownKbdDlls $AllKbdDlls -I8042KeyPath $i8042Key -BackupKeyPath $backupKey -BackupValue $backupValueName
+$kbdSuffix = if ($resolvedBaseLayoutType -eq "103") { "" } else { "_$resolvedBaseLayoutType" }
+$effectiveKbdDll = "$([IO.Path]::GetFileNameWithoutExtension($meta.KbdDll))$kbdSuffix.dll"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $builtDll = Join-Path $repoRoot "target\release\$($meta.Dll)"
 $builtX86Dll = Join-Path $repoRoot "target\i686-pc-windows-msvc\release\$($meta.Dll)"
-$builtKbdX64 = Join-Path $repoRoot "target\kbd\x64\$($meta.KbdDll)"
-$builtKbdWow64 = Join-Path $repoRoot "target\kbd\wow64\$($meta.KbdDll)"
+$builtKbdX64 = Join-Path $repoRoot "target\kbd\x64\$effectiveKbdDll"
+$builtKbdWow64 = Join-Path $repoRoot "target\kbd\wow64\$effectiveKbdDll"
 $installedDll = Join-Path $InstallDir $meta.Dll
 $x86InstallDir = Join-Path $InstallDir "x86"
 $installedX86Dll = Join-Path $x86InstallDir $meta.Dll
@@ -62,10 +117,6 @@ $sysWow64Regsvr = Join-Path $env:SystemRoot "SysWOW64\regsvr32.exe"
 $sys32Regsvr = Join-Path $env:SystemRoot "System32\regsvr32.exe"
 $installX86 = (-not $SkipWow64) -and (Test-Path -LiteralPath $sysWow64Regsvr)
 $installKbd = [bool]$InstallBaseLayout
-$layoutsKey = "HKLM:\SYSTEM\CurrentControlSet\Control\Keyboard Layouts"
-$i8042Key = "HKLM:\SYSTEM\CurrentControlSet\Services\i8042prt\Parameters"
-$backupKey = "HKLM:\SOFTWARE\ColemakHangulWin"
-$backupValueName = "OriginalLayerDriverKOR"
 $tip = "0412:$($meta.Clsid)$($meta.ProfileGuid)"
 
 if (-not $NoBuild) {
@@ -221,7 +272,7 @@ if (-not $isAdmin) {
         "-SkipUserTip"
     )
     if ($SkipWow64) { $argList += "-SkipWow64" }
-    if ($InstallBaseLayout) { $argList += "-InstallBaseLayout" }
+    if ($InstallBaseLayout) { $argList += @("-InstallBaseLayout", "-BaseLayoutType", $resolvedBaseLayoutType) }
     Write-Host "Requesting elevation to install and register $($meta.DisplayName)..."
     $elevated = Start-Process -FilePath $pwshExe -Verb RunAs -Wait -PassThru -ArgumentList $argList
     if ($elevated.ExitCode -ne 0) {
@@ -242,9 +293,9 @@ if (-not $isAdmin) {
             }
         }
 
-        Copy-DllReplaceLocked -Source $builtKbdX64 -Destination (Join-Path $env:SystemRoot "System32\$($meta.KbdDll)")
+        Copy-DllReplaceLocked -Source $builtKbdX64 -Destination (Join-Path $env:SystemRoot "System32\$effectiveKbdDll")
         if (Test-Path -LiteralPath $builtKbdWow64) {
-            Copy-DllReplaceLocked -Source $builtKbdWow64 -Destination (Join-Path $env:SystemRoot "SysWOW64\$($meta.KbdDll)")
+            Copy-DllReplaceLocked -Source $builtKbdWow64 -Destination (Join-Path $env:SystemRoot "SysWOW64\$effectiveKbdDll")
         }
 
         $backupProps = Get-ItemProperty -LiteralPath $backupKey -ErrorAction SilentlyContinue
@@ -260,8 +311,8 @@ if (-not $isAdmin) {
             Write-Host "Backed up LayerDriver KOR '$origDriver' -> $backupKey\$backupValueName"
         }
 
-        Set-ItemProperty -LiteralPath $i8042Key -Name "LayerDriver KOR" -Value $meta.KbdDll -Type String
-        Write-Host "Set LayerDriver KOR = $($meta.KbdDll) (reboot or sign out/in required to reload 0x04120412 for Win+* hotkeys and password fields)"
+        Set-ItemProperty -LiteralPath $i8042Key -Name "LayerDriver KOR" -Value $effectiveKbdDll -Type String
+        Write-Host "Set LayerDriver KOR = $effectiveKbdDll (base layout type: $resolvedBaseLayoutType; reboot or sign out/in required to reload 0x04120412 for Win+* hotkeys and password fields)"
     }
 }
 
